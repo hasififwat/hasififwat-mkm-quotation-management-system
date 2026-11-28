@@ -26,5 +26,8 @@ export function freezeRevisionPdf(document: FrozenQuotationDocumentV1) {
       adds_ons: items.filter(i => i.type === "addon"), discounts: items.filter(i => i.type === "discount"),
     },
   }, { assets, terms: ISSUED_TERMS_V1, termsVersion: "mkm-payment-terms-v1",
-    title: document.provenance ? `Reconstruction - ${document.quotation_number}` : document.quotation_number });
+    title: document.provenance ? `Reconstruction - ${document.quotation_number}` : document.quotation_number }, {
+    invalidTravelDateRangeLabel: document.provenance === "legacy_unknown"
+      ? "Saved travel dates need verification" : undefined,
+  });
 }
