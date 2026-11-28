@@ -58,7 +58,7 @@ export function QuotationExpandedRow({ quotation }: Props) {
 	const hasItems = addons.length > 0 || discounts.length > 0;
 
 	return (
-		<div className="px-6 py-4 bg-muted/20 space-y-4">
+		<div className="border-l-4 border-primary/40 bg-muted/20 px-6 py-4 space-y-4">
 
 			{/* Row 1: three equal columns */}
 			<div className="grid grid-cols-3 gap-6">

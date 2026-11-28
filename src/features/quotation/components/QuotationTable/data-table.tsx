@@ -204,13 +204,17 @@ export function DataTable<TData, TValue>({
 				const isExpanded = cell.row.getIsExpanded();
 				return (
 					<Button
+						type="button"
 						variant="ghost"
 						size="icon"
 						className="h-7 w-7"
+						aria-label={isExpanded ? "Collapse quotation details" : "Expand quotation details"}
+						aria-expanded={isExpanded}
 						onClick={cell.row.getToggleExpandedHandler()}
 					>
 						<ChevronDown
-							className={`h-4 w-4 text-muted-foreground transition-transform duration-150 ${isExpanded ? "" : "-rotate-90"}`}
+							aria-hidden="true"
+							className={`h-4 w-4 text-muted-foreground transition-transform duration-150 ${isExpanded ? "rotate-180" : ""}`}
 						/>
 					</Button>
 				);
@@ -347,10 +351,9 @@ export function DataTable<TData, TValue>({
 									</TableRow>
 									{row.getIsExpanded() && (
 										<TableRow className="hover:bg-transparent">
-											<TableCell className="p-0" />
 											<TableCell
-												colSpan={row.getVisibleCells().length - 1}
-												className="p-0 border-b"
+												colSpan={row.getVisibleCells().length}
+												className="p-0 border-b whitespace-normal wrap-anywhere"
 											>
 												<QuotationExpandedRow
 													quotation={row.original as Quotation}
