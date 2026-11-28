@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import {test} from 'node:test';
 import ts from 'typescript';
 import {ConvexError} from 'convex/values';
-import {load, packages, flights, state, form, create, read} from './helpers/submission-fixtures.mjs';
+import {load, packages, flights, state, form, create, read, save, transform} from './helpers/submission-fixtures.mjs';
 
 const parsers=load(path.resolve('src/features/packages/sync/parsers.ts'));
 const {isPackageReferenceConflict}=load(path.resolve('src/domain/package-reference-conflict.ts'));
@@ -160,6 +160,40 @@ for (const failedWrite of ['add', 'update']) {
     assert.deepEqual(departures(packageId), ['2027-01-03']);
   });
 }
+
+test('a stale CSV flight review preserves the manual edit and skips removals until a fresh review', async () => {
+  const {s, packageId, otherPackageId, review, apply, departures} = await scheduleFixture();
+  const flightId = await flights.addFlight._handler(s.ctx, {
+    package_id: packageId, month: 'JAN', dep_flight: parsers.airlineName('MH'), departure_date: '2027-01-03',
+    return_date: '2027-01-12', departure_sector: 'KUL-MED', return_sector: 'JED-KUL', source: 'sync',
+  });
+  const csv = scheduleCsv('UMJ', 3);
+  const reviewed = await review(csv);
+  assert.equal(reviewed.flightsToUpdate.length, 1);
+  assert.equal(reviewed.flightsToRemove.length, 2);
+
+  const editor = transform(await read(s, packageId));
+  editor.flights.find(flight => flight._id === flightId).sector_departure = 'KUL-RUH';
+  await save(s, editor);
+  const savedSector = async () => (await read(s, packageId)).flights.find(flight => flight._id === flightId).departure_sector;
+  assert.equal(await savedSector(), 'KUL-RUH');
+
+  const stale = await apply(reviewed);
+  assert.equal(await savedSector(), 'KUL-RUH', 'stale Apply must preserve the manually saved sector');
+  assert.equal(stale.flightsUpdated, 0);
+  assert.equal(stale.flightsRemoved, 1);
+  assert.match(stale.errors[0], /flight changed.*review the retained files/i);
+  assert.match(stale.errors[1], /Skipped removal.*MENARA JAM.*2027-01-01/i);
+  assert.deepEqual(departures(packageId), ['2027-01-01', '2027-01-03']);
+  assert.deepEqual(departures(otherPackageId), []);
+
+  const fresh = await apply(await review(csv));
+  assert.deepEqual(Array.from(fresh.errors), []);
+  assert.equal(fresh.flightsUpdated, 1);
+  assert.equal(fresh.flightsRemoved, 1);
+  assert.equal(await savedSector(), 'KUL-JED');
+  assert.deepEqual(departures(packageId), ['2027-01-03']);
+});
 
 test('an approved removal-only import can remove the last departure', async () => {
   const {packageId, otherPackageId, review, apply, departures} = await scheduleFixture();
