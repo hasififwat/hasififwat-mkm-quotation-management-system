@@ -2,7 +2,7 @@
 
 import { PAGE_SIZE } from "convex/constants";
 import type { Id } from "convex/_generated/dataModel";
-import { ChevronLeft, ChevronRight, Eye, FileText, Loader2, Pencil, Search, SlidersHorizontal, Plus, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, Loader2, Pencil, Search, SlidersHorizontal, Plus, Users } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -464,11 +464,7 @@ export default function ClientsListingPage({
 												<ul aria-label={`Current quotations for ${client.name}`} className="@container rounded-lg border bg-card px-3">
 													{standaloneQuotations.map((q) => <QuotationRow key={q.id} q={q} />)}
 												</ul>
-											</div> : <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
-												<FileText aria-hidden="true" className="size-8 text-muted-foreground opacity-60" />
-												<p className="text-sm text-muted-foreground">No current quotations for this client.</p>
-												<Button asChild size="sm" variant="outline"><Link href={`/quotations/create?client_id=${client.id}`}>Create quotation</Link></Button>
-											</div>}
+											</div> : null}
 										</ClientInquiryPreview>
 									</TableCell>
 								</TableRow>}

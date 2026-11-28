@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { BellRing, CalendarDays, Check, ChevronRight, Clock, Eye, MoreHorizontal, Pencil, Undo2, XCircle } from "lucide-react";
-import { useMutation, useQuery } from "convex/react";
+import { BellRing, CalendarDays, Check, ChevronRight, Clock, Eye, FileText, MoreHorizontal, Pencil, Undo2, XCircle } from "lucide-react";
+import { useMutation, useQueries, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
@@ -302,8 +302,17 @@ function selectPreviewInquiry(inquiries: Inquiry[]): Inquiry | null {
   return latestClosed;
 }
 
-export function ClientInquiryPreview({ clientId, children }: { clientId: Id<"clients">; children: ReactNode }) {
-  const data = useQuery(api.inquiries.forClient, { client_id: clientId });
+function useClientInquiries(clientId: Id<"clients">): FunctionReturnType<typeof api.inquiries.forClient> | Error | undefined {
+  const queries = useMemo(() => ({
+    clientInquiries: { query: api.inquiries.forClient, args: { client_id: clientId } },
+  }), [clientId]);
+  return useQueries(queries).clientInquiries;
+}
+
+export function ClientInquiryPreview({ clientId, children }: { clientId: Id<"clients">; children?: ReactNode }) {
+  const result = useClientInquiries(clientId);
+  const failed = result instanceof Error;
+  const data = failed ? undefined : result;
   const inquiry = data ? selectPreviewInquiry(data.inquiries) : null;
   const outcome = inquiry?.outcome;
 
@@ -321,9 +330,18 @@ export function ClientInquiryPreview({ clientId, children }: { clientId: Id<"cli
       </div>
       <Link href={`/clients/${clientId}`} className="text-sm font-medium text-primary underline underline-offset-4">View client and history</Link>
     </div>
-    {!data ? <p role="status" className="py-4 text-sm text-muted-foreground">Loading Inquiries…</p>
+    {failed ? <>
+      <p role="alert" className="text-sm text-muted-foreground">Unable to load Inquiries.</p>
+      {children}
+    </> : !data ? <p role="status" className="py-4 text-sm text-muted-foreground">Loading Inquiries…</p>
       : inquiry ? <InquiryQuotationList options={inquiry.options} actionsEnabled={data.actions_enabled} />
-        : children}
+        : children ?? <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
+          <FileText aria-hidden="true" className="size-8 text-muted-foreground opacity-60" />
+          <p className="text-sm text-muted-foreground">No current quotations for this client.</p>
+          <Button asChild size="sm" variant="outline">
+            <Link href={`/quotations/create?client_id=${clientId}`}>Create quotation</Link>
+          </Button>
+        </div>}
   </section>;
 }
 
@@ -379,7 +397,9 @@ function InquiryDetails({ inquiry, actionsEnabled, showSummary, onReview }: {
 const splitPaneMinWidth = 880;
 
 export default function InquiryComparison({ clientId }: { clientId: Id<"clients"> }) {
-  const data = useQuery(api.inquiries.forClient, { client_id: clientId });
+  const result = useClientInquiries(clientId);
+  const failed = result instanceof Error;
+  const data = failed ? undefined : result;
   const [intent, setIntent] = useState<Intent | null>(null);
   const [selectedInquiryId, setSelectedInquiryId] = useState<Inquiry["id"] | null>(null);
   const [splitPane, setSplitPane] = useState(false);
@@ -420,6 +440,7 @@ export default function InquiryComparison({ clientId }: { clientId: Id<"clients"
     };
   }, [data]);
 
+  if (failed) return <p role="alert" className="text-sm text-muted-foreground">Unable to load Inquiries.</p>;
   if (!data) return <p role="status" className="text-sm text-muted-foreground">Loading Inquiries…</p>;
   if (!hasInquiries) return null;
 
