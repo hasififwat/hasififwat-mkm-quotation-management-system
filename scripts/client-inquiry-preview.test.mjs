@@ -16,12 +16,19 @@ function loadInquiryViews(data, hooks = {}, globals = {}) {
   const modules = {
     react: {
       useEffect: noop,
+      useMemo: create => create(),
       useState: value => [value, noop],
       useRef: current => ({ current }),
       ...hooks,
     },
     "react/jsx-runtime": { jsx, jsxs: jsx },
-    "convex/react": { useQuery: () => data },
+    "convex/react": {
+      useQuery() {
+        if (data instanceof Error) throw data;
+        return data;
+      },
+      useQueries: () => ({ clientInquiries: data }),
+    },
     "convex/_generated/api": { api: { inquiries: { forClient: "forClient" } } },
     "~/features/quotation/revision-display": { revisionDate: value => value },
     "~/lib/utils": { cn: (...parts) => parts.filter(Boolean).join(" ") },
@@ -32,6 +39,7 @@ function loadInquiryViews(data, hooks = {}, globals = {}) {
   };
   runInNewContext(outputText, {
     exports,
+    Error,
     ...globals,
     require: id => modules[id] ?? new Proxy({}, { get: () => noop }),
   }, { filename });
@@ -46,10 +54,13 @@ function elements(element) {
   return rendered ? elements(rendered) : [element, ...elements(element.props?.children)];
 }
 
-function renderPreview(data) {
+function previewElements(data, children) {
   const views = loadInquiryViews(data);
-  const preview = views.ClientInquiryPreview({ clientId: "client-1", children: null });
-  return elements(preview).flatMap(node => node.props?.href ? [node.props.href] : []);
+  return elements(views.ClientInquiryPreview({ clientId: "client-1", children }));
+}
+
+function renderPreview(data) {
+  return previewElements(data).flatMap(node => node.props?.href ? [node.props.href] : []);
 }
 
 function inquiry(id, outcome, status) {
@@ -71,6 +82,41 @@ test("an open Inquiry takes precedence over closed history and exposes its activ
   const closed = inquiry("closed", { type: "manual", at: 100 }, "closed");
   const links = renderPreview({ inquiries: [closed, open], actions_enabled: true, server_now: 400 });
   assert.deepEqual(links, ["/clients/client-1", "/quotations/review/ongoing", "/quotations/edit/ongoing"]);
+});
+
+const unavailableInquiries = new Error("Could not find public function for 'inquiries:forClient'");
+const emptyQuotationsMessage = "No current quotations for this client.";
+
+test("the directory keeps the client detail and standalone quotation links when Inquiries fail", () => {
+  const standalone = { type: "a", props: { href: "/quotations/review/standalone", children: "Q-100" } };
+  const nodes = previewElements(unavailableInquiries, standalone);
+
+  assert.equal(nodes.find(node => node.props?.role === "alert")?.props.children, "Unable to load Inquiries.");
+  assert.deepEqual(nodes.flatMap(node => node.props?.href ? [node.props.href] : []), [
+    "/clients/client-1",
+    "/quotations/review/standalone",
+  ]);
+});
+
+test("the directory shows the no-current-quotations state only after a successful empty result", () => {
+  const nodesOnError = previewElements(unavailableInquiries);
+  const nodesWhileLoading = previewElements(undefined);
+  const nodesWhenEmpty = previewElements({ inquiries: [], actions_enabled: true, server_now: 400 });
+  const showsEmptyQuotations = nodes => nodes.some(node => node.props?.children === emptyQuotationsMessage);
+
+  assert.equal(nodesOnError.find(node => node.props?.role === "alert")?.props.children, "Unable to load Inquiries.");
+  assert.equal(showsEmptyQuotations(nodesOnError), false);
+  assert.equal(nodesWhileLoading.find(node => node.props?.role === "status")?.props.children, "Loading Inquiries…");
+  assert.equal(showsEmptyQuotations(nodesWhileLoading), false);
+  assert.equal(showsEmptyQuotations(nodesWhenEmpty), true);
+  assert.ok(nodesWhenEmpty.some(node => node.props?.href === "/quotations/create?client_id=client-1"));
+});
+
+test("the client detail timeline shows an inline error when Inquiries fail", () => {
+  const views = loadInquiryViews(unavailableInquiries);
+  const nodes = elements(views.default({ clientId: "client-1" }));
+
+  assert.equal(nodes.find(node => node.props?.role === "alert")?.props.children, "Unable to load Inquiries.");
 });
 
 function renderTimeline() {
