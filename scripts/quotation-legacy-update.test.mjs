@@ -17,8 +17,9 @@ async function fixture() {
   const save = (changes) => quotations.update._handler(s.ctx, {
     payload: { ...payload, id, ...changes }
   });
-  const reschedule = (flight, departure_date) => flights.updateFlight._handler(s.ctx, {
+  const reschedule = async (flight, departure_date) => flights.updateFlight._handler(s.ctx, {
     id: flight._id, package_id: packageId, month: flight.month, dep_flight: flight.flight,
+    expected_edit_token: (await flights.listAll._handler(s.ctx, {})).find(row => row._id === flight._id).editToken,
     departure_date, departure_sector: flight.departure_sector,
     return_date: flight.return_date, return_sector: flight.return_sector
   });

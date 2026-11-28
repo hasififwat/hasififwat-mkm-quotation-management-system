@@ -157,7 +157,7 @@ export function parsePackageMappingCsv(text: string): PackageMappingRow[] {
     .filter((r) => r.season_code);
 }
 
-export function parseFlightDiffCsv(text: string): FlightDiffRow[] {
+export function parseFlightDiffCsv(text: string) {
   const lines = text.trim().split("\n");
   if (lines.length < 2) return [];
   const headers = parseCSVLine(lines[0]);
@@ -181,7 +181,7 @@ export function parseFlightDiffCsv(text: string): FlightDiffRow[] {
         db_package_id: col(v, "db_package_id"),
         db_flight_id: col(v, "db_flight_id"),
         notes: col(v, "notes"),
-      } satisfies FlightDiffRow;
+      };
     })
     .filter((r) => r.package_name);
 }
@@ -372,6 +372,7 @@ export function buildSyncPlan(
         flightsToUpdate.push({
           kind: "update",
           db_flight_id: row.db_flight_id,
+          expected_edit_token: row.expected_edit_token,
           db_package_id: row.db_package_id,
           package_name: row.package_name,
           season: row.season,
@@ -828,7 +829,6 @@ export function parseMffCsv(
       ].filter(Boolean).join("; ");
       const isEdited = depChanged || retChanged || airlineChanged;
       results.push({
-        status: isEdited ? "edited" : "unchanged",
         package_name: dbPkg.name, season,
         departure_date: row.departure_date, departure_sector: row.departure_sector,
         return_date: row.return_date,       return_sector: row.return_sector,
@@ -836,11 +836,13 @@ export function parseMffCsv(
         db_package_id: dbPkg._id,
         db_flight_id: isEdited ? (dbFlight._id ?? "") : "",
         notes,
-        ...(isEdited && {
+        ...(isEdited ? {
+          status: "edited",
+          expected_edit_token: dbFlight.editToken,
           db_airline: dbAirlineName,
           db_dep_sector: dbFlight.departure_sector,
           db_ret_sector: dbFlight.return_sector,
-        }),
+        } : { status: "unchanged" }),
       });
       dbFlightMap.delete(flightKey);
     }

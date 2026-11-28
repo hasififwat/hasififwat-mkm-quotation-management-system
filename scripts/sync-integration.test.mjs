@@ -17,7 +17,7 @@ function pageFunction(name,context) {
  const js=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText;
  return vm.runInNewContext(`${js}\n${name}`,context);
 }
-for(const code of ['PACKAGE_SYNC_CONFLICT','PACKAGE_REFERENCE_CONFLICT'])test(`${code} displays actionable text without request stack`,()=>{
+for(const code of ['PACKAGE_SYNC_CONFLICT','FLIGHT_SYNC_CONFLICT','PACKAGE_REFERENCE_CONFLICT'])test(`${code} displays actionable text without request stack`,()=>{
  const message='Review the retained files again before applying.';
  const error=new ConvexError({code,message});
  error.stack='Request ID abc123\nServer stack';
@@ -104,7 +104,7 @@ async function scheduleFixture() {
       plan,
       setResult: value => { result = value; },
       setProgress: () => {},
-      syncErrorMessage: String,
+      syncErrorMessage: pageFunction('syncErrorMessage', {ConvexError, isPackageReferenceConflict}),
       airlineName: parsers.airlineName,
       syncPackage: args => packages.syncPackageFromCsv._handler(ctx, args),
       promotePackageToSync: args => packages.promotePackageToSync._handler(ctx, args),

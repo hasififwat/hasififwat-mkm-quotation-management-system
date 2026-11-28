@@ -1,8 +1,16 @@
 import { requireFlightDates } from "../src/domain/submission-validation";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { requireQuotationReferencesPreserved } from "./lib/packageReferences";
 import { mutation, query, type QueryCtx } from "./_generated/server";
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
+
+function flightEditToken(flight: Doc<"package_flights">): string {
+  return JSON.stringify([
+    flight._id, flight.package_id, flight.month, flight.flight, flight.return_flight,
+    flight.departure_date, flight.departure_sector, flight.return_date, flight.return_sector,
+    flight.source,
+  ]);
+}
 
 async function requireFlightAccess(ctx: Pick<QueryCtx, "auth">): Promise<void> {
   const identity = await ctx.auth.getUserIdentity();
@@ -44,6 +52,7 @@ export const addFlight = mutation({
 export const updateFlight = mutation({
   args: {
     id: v.id("package_flights"),
+    expected_edit_token: v.string(),
     package_id: v.id("packages"),
     month: v.string(),
     dep_flight: v.optional(v.string()),
@@ -58,6 +67,12 @@ export const updateFlight = mutation({
     const flight = await ctx.db.get(args.id);
     if (!flight || flight.package_id !== args.package_id) {
       throw new Error("Flight does not belong to this package");
+    }
+    if (args.expected_edit_token !== flightEditToken(flight)) {
+      throw new ConvexError({
+        code: "FLIGHT_SYNC_CONFLICT",
+        message: "This flight changed after Review. Review the retained files again before applying.",
+      });
     }
     await ctx.db.patch(args.id, {
       month: args.month,
@@ -128,6 +143,7 @@ export const listAll = query({
       const pkg = pkgMap.get(String(f.package_id));
       return {
         _id:              String(f._id),
+        editToken:        flightEditToken(f),
         package_id:       String(f.package_id),
         package_name:     pkg?.name     ?? "",
         package_season:   pkg?.season   ?? "",
