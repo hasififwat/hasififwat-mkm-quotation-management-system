@@ -60,7 +60,11 @@ function syncErrorMessage(error: unknown): string {
   if (error instanceof ConvexError) {
     if (isPackageReferenceConflict(error.data)) return error.data.message;
     const data = error.data;
-    if (data && typeof data === "object" && data.code === "PACKAGE_SYNC_CONFLICT" && typeof data.message === "string") return data.message;
+    if (
+      data && typeof data === "object" &&
+      (data.code === "PACKAGE_SYNC_CONFLICT" || data.code === "FLIGHT_SYNC_CONFLICT") &&
+      typeof data.message === "string"
+    ) return data.message;
   }
   return String(error);
 }
@@ -1282,6 +1286,7 @@ export default function PackageSyncPage() {
       try {
         await updateFlight({
           id: spec.db_flight_id as Id<"package_flights">,
+          expected_edit_token: spec.expected_edit_token,
           package_id: spec.db_package_id as Id<"packages">,
           month: spec.month,
           dep_flight: airlineName(spec.row.airline) || undefined,

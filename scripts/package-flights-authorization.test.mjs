@@ -81,11 +81,44 @@ test("staff source maintenance changes only eligible flights and remains repeata
 test("staff can update an existing flight without replacing its ID", async () => {
   const s = fixture();
   const others = structuredClone(s.tables.package_flights.slice(1));
-  await flights.updateFlight._handler(s.ctx, args.updateFlight);
+  const [reviewed] = await flights.listAll._handler(s.ctx, {});
+  await flights.updateFlight._handler(s.ctx, { ...args.updateFlight, expected_edit_token: reviewed.editToken });
   const rows = await flights.listAll._handler(s.ctx, {});
   assert.equal(rows.length, 3);
   assert.equal(rows[0]._id, "flight:1");
   assert.equal(rows[0].departure_sector, "KUL-MED");
   assert.equal(rows[0].flight, "Updated Airline");
   assert.deepEqual(s.tables.package_flights.slice(1), others);
+});
+
+for (const [field, value] of Object.entries({
+  month: "FEB", flight: "MH123", return_flight: "MH124", departure_date: "2027-01-02",
+  departure_sector: "KUL-RUH", return_date: "2027-01-13", return_sector: "MED-KUL", source: "sync",
+})) {
+  test(`CSV flight update rejects a reviewed flight whose ${field} changed`, async () => {
+    const s = fixture();
+    const [reviewed] = await flights.listAll._handler(s.ctx, {});
+    await s.ctx.db.patch(reviewed._id, { [field]: value });
+    const before = structuredClone(s.tables);
+    s.operations.length = 0;
+    await assert.rejects(
+      flights.updateFlight._handler(s.ctx, { ...args.updateFlight, expected_edit_token: reviewed.editToken }),
+      error => error.data?.code === "FLIGHT_SYNC_CONFLICT",
+    );
+    assert.deepEqual(s.tables, before);
+    assert.deepEqual(s.operations.filter(([op]) => ["patch", "insert", "delete"].includes(op)), []);
+  });
+}
+
+test("CSV flight tokens are scoped to flight identity and exclude package-only edits", async () => {
+  const s = fixture();
+  await s.ctx.db.patch("flight:2", { source: "manual" });
+  const [reviewed] = await flights.listAll._handler(s.ctx, {});
+  await assert.rejects(
+    flights.updateFlight._handler(s.ctx, { ...args.updateFlight, id: "flight:2", expected_edit_token: reviewed.editToken }),
+    error => error.data?.code === "FLIGHT_SYNC_CONFLICT",
+  );
+  await s.ctx.db.patch("package:1", { name: "Updated package", source: "sync" });
+  await flights.updateFlight._handler(s.ctx, { ...args.updateFlight, expected_edit_token: reviewed.editToken });
+  assert.equal(s.tables.package_flights[0].departure_sector, "KUL-MED");
 });

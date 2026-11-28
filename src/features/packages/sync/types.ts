@@ -35,7 +35,6 @@ export type PackageMappingRow = {
 };
 
 export type FlightDiffRow = {
-  status: FlightDiffStatus;
   package_name: string;
   season: string;
   departure_date: string;
@@ -48,11 +47,15 @@ export type FlightDiffRow = {
   db_package_id: string;
   db_flight_id: string;
   notes: string;
-  // populated for "edited" rows only
   db_airline?: string;
   db_dep_sector?: string;
   db_ret_sector?: string;
-};
+} & ({
+  status: "edited";
+  expected_edit_token: string;
+} | {
+  status: Exclude<FlightDiffStatus, "edited">;
+});
 
 export type SyncHotel = CsvHotelContent;
 
@@ -114,6 +117,7 @@ export type FlightAddSpec = {
 export type FlightUpdateSpec = Omit<FlightAddSpec, "kind" | "needs_new_package" | "unresolvable"> & {
   kind: "update";
   db_flight_id: string;
+  expected_edit_token: string;
 };
 
 export type FlightRemoveSpec = {
@@ -128,6 +132,7 @@ export type FlightRemoveSpec = {
 
 export type DbFlight = {
   _id: string;
+  editToken: string;
   package_id: string;
   package_name: string;
   package_season: string;

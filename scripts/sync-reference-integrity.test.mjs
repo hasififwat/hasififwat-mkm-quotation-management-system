@@ -21,8 +21,9 @@ async function fixture() {
   const q=await quotations.create._handler(s.ctx,{payload:await reviewedQuote(s,id,fid)});
   return {s,id,fid,qid:q.id};
 }
-function editedRow(f) {
-  return {status:'edited',package_name:'Fixture Package',season:'MS - NOV',departure_date:'2027-01-01',return_date:'2027-01-12',departure_sector:'KUL-MED',return_sector:'JED-KUL',airline:'MH',dep_flight:'MH123',ret_flight:'MH456',db_package_id:f.id,db_flight_id:f.fid,notes:''};
+async function editedRow(f) {
+  const flight = (await flights.listAll._handler(f.s.ctx, {})).find(row => row._id === f.fid);
+  return {status:'edited',expected_edit_token:flight.editToken,package_name:'Fixture Package',season:'MS - NOV',departure_date:'2027-01-01',return_date:'2027-01-12',departure_sector:'KUL-MED',return_sector:'JED-KUL',airline:'MH',dep_flight:'MH123',ret_flight:'MH456',db_package_id:f.id,db_flight_id:f.fid,notes:''};
 }
 async function syncArgs(f, rooms=[{room_type:'Quad',price:2300,enabled:true}]) {
   return {db_id:f.id,expected_edit_token:(await read(f.s,f.id)).editToken,name:'Fixture Package',season:'MS - NOV',year:'2026/2027',duration:'12 days',transport:'Changed transport',hotels:[],rooms};
@@ -35,7 +36,7 @@ async function reopenAndSave(f) {
 }
 for(const reject of [false,true]) test(`edited flight ${reject?'rejection':'success'} preserves quotation selection`,async()=>{
   const f=await fixture(); const before=structuredClone(f.s.tables.quotations[0]); const original=structuredClone(f.s.tables.package_flights[0]);
-  const plan=parsers.buildSyncPlan([], [editedRow(f)], []);
+  const plan=parsers.buildSyncPlan([], [await editedRow(f)], []);
   const calls=[];let result;
   const context={plan,setResult:v=>result=v,setProgress:()=>{},airlineName:parsers.airlineName,
     syncErrorMessage:e=>String(e),
@@ -84,7 +85,7 @@ test('new flight update rejects anonymous access before database operations',asy
   assert.deepEqual(s.operations,[]);
 });
 test('flight update rejects package mismatch and invalid dates without writes',async()=>{
-  const f=await fixture();const before=structuredClone(f.s.tables);const base={id:f.fid,package_id:f.id,month:'JAN',departure_date:'2027-01-01',departure_sector:'KUL-MED',return_date:'2027-01-12',return_sector:'JED-KUL'};
+  const f=await fixture();const before=structuredClone(f.s.tables);const base={id:f.fid,expected_edit_token:(await editedRow(f)).expected_edit_token,package_id:f.id,month:'JAN',departure_date:'2027-01-01',departure_sector:'KUL-MED',return_date:'2027-01-12',return_sector:'JED-KUL'};
   await assert.rejects(()=>flights.updateFlight._handler(f.s.ctx,{...base,package_id:'packages:other'}),/package/i);
   await assert.rejects(()=>flights.updateFlight._handler(f.s.ctx,{...base,return_date:'invalid'}));
   assert.deepEqual(f.s.tables,before);
