@@ -73,18 +73,21 @@ export function createQuotationRenderInput(
 	}));
 }
 
+class QuotationDateValidationError extends Error {}
+
 export function freezeQuotationForServer(
 	details: DatedDisplayDetails,
 	context: Pick<RenderContext, "assets" | "terms" | "termsVersion" | "title">,
+	options: { invalidTravelDateRangeLabel?: string } = {},
 ): QuotationRenderInput {
 	const date = (value: string) => {
 		const calendarDate = /^\d{4}-\d{2}-\d{2}$/.test(value);
 		if (!calendarDate && !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)) {
-			throw new Error("Quotation dates require an ISO calendar date or an instant with an explicit offset");
+			throw new QuotationDateValidationError("Quotation dates require an ISO calendar date or an instant with an explicit offset");
 		}
 		const parsed = new Date(value);
 		if (!Number.isFinite(parsed.getTime()) || (calendarDate && parsed.toISOString().slice(0, 10) !== value)) {
-			throw new Error("Invalid quotation date");
+			throw new QuotationDateValidationError("Invalid quotation date");
 		}
 		return new Intl.DateTimeFormat("en-GB", {
 			day: "2-digit",
@@ -93,13 +96,21 @@ export function freezeQuotationForServer(
 			timeZone: DOCUMENT_TIME_ZONE,
 		}).format(parsed);
 	};
+	const documentDate = date(details.created_at);
 	const flight = details.selected_flight;
+	let travelDateRange = "TBC";
+	if (flight?.departure_date && flight.return_date) {
+		try {
+			travelDateRange = `${date(flight.departure_date).toUpperCase()} - ${date(flight.return_date).toUpperCase()}`;
+		} catch (error) {
+			if (!(error instanceof QuotationDateValidationError) || options.invalidTravelDateRangeLabel === undefined) throw error;
+			travelDateRange = options.invalidTravelDateRangeLabel;
+		}
+	}
 	return createQuotationRenderInput(details, {
 		...context,
 		datePolicy: DOCUMENT_TIME_ZONE,
-		documentDate: date(details.created_at),
-		travelDateRange: flight?.departure_date && flight.return_date
-			? `${date(flight.departure_date).toUpperCase()} - ${date(flight.return_date).toUpperCase()}`
-			: "TBC",
+		documentDate,
+		travelDateRange,
 	});
 }
