@@ -6,15 +6,35 @@ import {load,state,create,form,reviewedQuote,quotations} from './helpers/submiss
 const revisions=load(path.resolve('convex/quotationRevisionSaves.ts'));
 const migration=load(path.resolve('convex/quotationFamilyMigration.ts'));
 const plain=value=>JSON.parse(JSON.stringify(value));
-async function fixture() {
+async function fixture(historicalDeparture) {
   const s=state();const pkg=await create(s,form());
   const payload=await reviewedQuote(s,pkg,s.tables.package_flights[0]._id);
   const zero=await quotations.create._handler(s.ctx,{payload});
+  if (historicalDeparture !== undefined) s.tables.quotations[0].flight_snapshot.departure_date = historicalDeparture;
   await migration.freeze._handler(s.ctx,{acknowledgement:'Reviewed cutover write freeze'});
   await migration.backfill._handler(s.ctx,{expectedCursor:null,limit:50,dryRun:false});
   s.tables.quotation_revision_release.push({_id:'release',key:'revision-v1',enabled:true});
   return {s,zero,command:{operation:'append',request_key:randomUUID(),family_id:s.tables.quotation_families[0]._id,source_revision_id:zero.id,expected_current_id:zero.id,pic_name:'Fixture',branch:'Fixture',notes:'',client:{mode:'retain'},selection:{mode:'retain'},extras:{mode:'retain'}}};
 }
+test('appending with unreadable migrated travel dates preserves the flight and queues a PDF with a verification notice', async () => {
+  const {s, command} = await fixture('01/01/2027');
+  const source = plain(s.tables.quotations[0]);
+  command.notes = 'Note-only edit';
+
+  const saved = await revisions.save._handler(s.ctx, {command});
+  assert.equal(saved.revision, source.revision + 1);
+  assert.deepEqual(await revisions.save._handler(s.ctx, {command}), saved);
+  assert.deepEqual(s.tables.quotations[0], source);
+  assert.deepEqual(s.tables.quotations[1].flight_snapshot, source.flight_snapshot);
+  assert.deepEqual(JSON.parse(s.tables.quotations[1].frozen_document).flight_snapshot, source.flight_snapshot);
+  assert.equal(s.tables.quotation_families[0].current_revision_id, saved.id);
+
+  const artifact = s.tables.quotation_pdf_artifacts.find(row => row.revision_id === saved.id);
+  assert.equal(artifact?.state.kind, 'pending');
+  const input = JSON.parse(artifact.input_json);
+  assert.equal(input.travelDateRange, 'Saved travel dates need verification');
+  assert.equal(input.details.selected_flight.flight, source.flight_snapshot.flight);
+});
 test('legacy provenance and unknown snapshot facts survive multiple saved revisions',async()=>{
   const {s,command}=await fixture();delete s.tables.quotations[0].flight_snapshot;
   const one=await revisions.save._handler(s.ctx,{command});
