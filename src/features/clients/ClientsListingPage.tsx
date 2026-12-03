@@ -2,11 +2,10 @@
 
 import { PAGE_SIZE } from "convex/constants";
 import type { Id } from "convex/_generated/dataModel";
-import { ChevronLeft, ChevronRight, Eye, Loader2, Pencil, Search, SlidersHorizontal, Plus, Users } from "lucide-react";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, Search, SlidersHorizontal, Plus, Users } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { toast } from "sonner";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card } from "~/components/ui/card";
@@ -15,6 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { TableToolbar } from "~/components/ui/table-toolbar";
 import { cn } from "~/lib/utils";
+import { ClientExpandedQuotations, formatClientRecordDate } from "./ClientExpandedQuotations";
 import { ClientInquiryPreview } from "./InquiryComparison";
 
 type ClientQuotation = {
@@ -27,7 +27,9 @@ type ClientQuotation = {
 	package_name: string;
 	package_year: string | null;
 	pic_name: string;
+	branch?: string;
 	created_at: string;
+	updated_at?: string;
 };
 
 export type ClientWithStats = {
@@ -40,151 +42,6 @@ export type ClientWithStats = {
 	last_quotation_at: string | null;
 	quotations: ClientQuotation[];
 };
-
-const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
-	active:     "secondary",
-	closed:     "outline",
-	draft:      "secondary",
-	sent:       "outline",
-	accepted:   "default",
-	revised:    "outline",
-	superseded: "secondary",
-	rejected:   "destructive",
-};
-
-function formatDate(iso: string) {
-	const d = new Date(iso);
-	return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
-}
-
-function formatCurrency(amount: number) {
-	return new Intl.NumberFormat("ms-MY", {
-		style: "currency",
-		currency: "MYR",
-		minimumFractionDigits: 0,
-		maximumFractionDigits: 2,
-	}).format(amount);
-}
-
-const LONG_PRESS_MS = 1500;
-
-function QuotationRow({ q }: { q: ClientQuotation }) {
-	const [progress, setProgress] = useState(0);
-	const [active, setActive] = useState(false);
-	const rafRef = useRef<number | null>(null);
-	const startRef = useRef<number | null>(null);
-	const pointerRef = useRef<{ x: number; y: number } | null>(null);
-
-	const cancel = useCallback(() => {
-		if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-		rafRef.current = null;
-		startRef.current = null;
-		pointerRef.current = null;
-		setActive(false);
-		setProgress(0);
-	}, []);
-
-	useEffect(() => () => {
-		if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-		startRef.current = null;
-		pointerRef.current = null;
-	}, []);
-
-	const begin = useCallback(
-		(e: React.PointerEvent) => {
-			if (e.button > 0 || (e.target as Element).closest("a, button")) return;
-			if (e.pointerType !== "touch") e.preventDefault();
-			cancel();
-			pointerRef.current = { x: e.clientX, y: e.clientY };
-			setActive(true);
-			startRef.current = performance.now();
-
-			function tick(now: number) {
-				if (startRef.current === null) return;
-				const elapsed = now - startRef.current;
-				const pct = Math.min((elapsed / LONG_PRESS_MS) * 100, 100);
-				setProgress(pct);
-
-				if (pct < 100) {
-					rafRef.current = requestAnimationFrame(tick);
-				} else {
-					startRef.current = null;
-					const text = [
-						`Quotation: ${q.quotation_number}`,
-						`Client: ${q.client_name}`,
-						`Package: ${q.package_name}${q.package_year ? ` (${q.package_year})` : ""}`,
-						`Status: ${q.status.charAt(0).toUpperCase() + q.status.slice(1)}`,
-						`Amount: ${formatCurrency(q.total_amount)}`,
-						`PIC: ${q.pic_name}`,
-						`Date: ${formatDate(q.created_at)}`,
-					].join("\n");
-
-					navigator.clipboard.writeText(text)
-						.then(() => toast.success("Quotation details copied to clipboard"))
-						.catch(() => toast.error("Failed to copy to clipboard"))
-						.finally(() => cancel());
-				}
-			}
-
-			rafRef.current = requestAnimationFrame(tick);
-		},
-		[q, cancel],
-	);
-
-	return (
-		<li
-			className="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-border/60 py-2 last:border-0 hover:bg-muted/40 select-none @min-[32rem]:grid-cols-[minmax(0,1fr)_5rem_minmax(6.5rem,max-content)_4.25rem] @min-[32rem]:py-1.5"
-			onPointerDown={begin}
-			onPointerMove={(event) => {
-				const origin = pointerRef.current;
-				if (origin && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 8) cancel();
-			}}
-			onPointerUp={cancel}
-			onPointerLeave={cancel}
-			onPointerCancel={cancel}
-			onContextMenu={(event) => event.preventDefault()}
-		>
-			{active && (
-				<div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 bg-background/90" aria-hidden="true">
-					<Loader2 className="size-4 animate-spin text-primary" />
-					<span className="text-sm font-medium text-primary">Copying…</span>
-					<div className="absolute bottom-0 left-0 h-0.5 bg-primary" style={{ width: `${progress}%` }} />
-				</div>
-			)}
-			<div className="min-w-0">
-				<p className="wrap-anywhere text-sm font-medium leading-snug">{q.package_name}</p>
-				<div className="mt-0.5 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs leading-snug">
-					<Link href={`/quotations/review/${q.id}`} className="min-w-0 wrap-anywhere font-mono font-semibold text-primary hover:underline">
-						{q.quotation_number}
-					</Link>
-					<span className="min-w-0 wrap-anywhere text-[11px] text-muted-foreground">
-						{q.package_year ? `${q.package_year} · ` : ""}PIC {q.pic_name} · {formatDate(q.created_at)}
-					</span>
-				</div>
-			</div>
-			<span className="justify-self-end @min-[32rem]:col-start-3 @min-[32rem]:row-start-1 font-mono text-sm font-semibold tabular-nums whitespace-nowrap">
-				{formatCurrency(q.total_amount)}
-			</span>
-			<Badge variant={STATUS_VARIANT[q.status] ?? "secondary"} className="text-[11px] @min-[32rem]:col-start-2 @min-[32rem]:row-start-1">
-				{q.status.charAt(0).toUpperCase() + q.status.slice(1)}
-			</Badge>
-			<div className="flex justify-end gap-1 @min-[32rem]:col-start-4 @min-[32rem]:row-start-1 @min-[32rem]:justify-start">
-				<Button variant="ghost" size="icon" asChild className="size-8">
-					<Link href={`/quotations/review/${q.id}`} aria-label={`Preview quotation ${q.quotation_number}`} title="Preview quotation">
-						<Eye className="size-4" />
-					</Link>
-				</Button>
-				{(!q.inquiry_id || q.status === "active") && (
-					<Button variant="ghost" size="icon" asChild className="size-8">
-						<Link href={`/quotations/edit/${q.id}`} aria-label={`Edit quotation ${q.quotation_number}`} title="Edit quotation">
-							<Pencil className="size-4" />
-						</Link>
-					</Button>
-				)}
-			</div>
-		</li>
-	);
-}
 
 export type ClientLoadStatus = "loading" | "loaded" | "failed";
 
@@ -409,19 +266,20 @@ export default function ClientsListingPage({
 				{loadStatus === "failed" && (
 					<p role="alert" className="px-4 py-3 text-sm text-muted-foreground">Unable to load clients.</p>
 				)}
-				<Table aria-label="Clients" aria-busy={isLoading} className="table-fixed">
+				<Table aria-label="Clients" aria-busy={isLoading} className="min-w-full">
 					<TableHeader>
 						<TableRow className="hover:bg-transparent">
-							<TableHead scope="col" className="w-[70%] pl-11 sm:w-[52%] lg:w-[33%]">Name</TableHead>
-							<TableHead scope="col" className="hidden w-[30%] sm:table-cell lg:w-[13%]">Phone</TableHead>
-							<TableHead scope="col" className="w-[30%] text-center whitespace-normal wrap-anywhere sm:w-[18%] lg:w-[17%]">Quotations</TableHead>
-							<TableHead scope="col" className="hidden w-[17%] lg:w-[19%] lg:table-cell">Last Quotation</TableHead>
-							<TableHead scope="col" className="hidden w-[17%] pr-4 lg:w-[18%] lg:table-cell">Client Since</TableHead>
+							<TableHead />
+							<TableHead scope="col">Name</TableHead>
+							<TableHead scope="col">Phone</TableHead>
+							<TableHead scope="col" className="text-center">Quotations</TableHead>
+							<TableHead scope="col">Last Quotation</TableHead>
+							<TableHead scope="col" className="pr-4">Client Since</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
 						{clients.length === 0 && loadStatus === "loaded" && <TableRow className="hover:bg-transparent">
-							<TableCell colSpan={5} className="whitespace-normal">
+							<TableCell colSpan={6} className="whitespace-normal">
 								<div className="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground">
 									<Users aria-hidden="true" className="size-8 opacity-30" />
 									<p>{isFiltered ? "No clients match the current filters." : "No clients yet."}</p>
@@ -432,39 +290,55 @@ export default function ClientsListingPage({
 							const isExpanded = expandedClientId === client.id;
 							const detailId = `client-${client.id}-details`;
 							const standaloneQuotations = isExpanded ? client.quotations.filter((quotation) => !quotation.inquiry_id) : [];
+							const recordInfoById = isExpanded ? new Map(client.quotations.map(quotation => [quotation.id, {
+								created_at: quotation.created_at,
+								updated_at: quotation.updated_at,
+							}])) : undefined;
 							const lastQuotation = client.last_quotation_at
-								? <time dateTime={client.last_quotation_at}>{formatDate(client.last_quotation_at)}</time>
+								? <time dateTime={client.last_quotation_at}>{formatClientRecordDate(client.last_quotation_at)}</time>
 								: "—";
 							return <Fragment key={client.id}>
-								<TableRow className={cn(isExpanded && "bg-primary/10 hover:bg-primary/10")}>
-									<TableHead scope="row" className="h-auto p-0 font-normal whitespace-normal text-foreground">
-										<button type="button" aria-label={`Quotations for ${client.name}`} aria-expanded={isExpanded}
+								<TableRow>
+									<TableCell className="py-2 pl-3 pr-1">
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon"
+											className="h-7 w-7"
+											aria-label={isExpanded ? `Collapse quotations for ${client.name}` : `Expand quotations for ${client.name}`}
+											aria-expanded={isExpanded}
 											aria-controls={detailId}
 											onClick={() => setExpandedClientId(isExpanded ? null : client.id)}
-											className="flex w-full min-w-0 items-start gap-3 rounded-sm pt-4 pr-2 pb-2 pl-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset lg:py-2">
-											<ChevronRight aria-hidden="true" className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", isExpanded && "rotate-90")} />
-											<span className="min-w-0 font-semibold wrap-anywhere">{client.name}</span>
-										</button>
-										<div className="space-y-1 pr-2 pb-4 pl-11 text-xs text-muted-foreground wrap-anywhere lg:hidden">
-											<p className="sm:hidden">{client.phone_number || "No phone number"}</p>
-											<p>Last quotation {lastQuotation}</p>
-											<p>Client since <time dateTime={client.created_at}>{formatDate(client.created_at)}</time></p>
+										>
+											<ChevronDown aria-hidden="true" className={cn(
+												"h-4 w-4 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
+												isExpanded && "rotate-180",
+											)} />
+										</Button>
+									</TableCell>
+									<TableHead scope="row" className="h-auto py-2 font-normal text-foreground">
+										<div className="flex flex-col gap-1">
+											<span className="font-semibold text-sm">{client.name}</span>
+											<div className="flex items-center gap-2 min-h-3">
+												<Button variant="ghost" size="sm" className="h-auto p-0 text-xs text-muted-foreground w-fit hover:text-primary" asChild>
+													<Link href={`/clients/${client.id}`}>View client and history</Link>
+												</Button>
+											</div>
 										</div>
 									</TableHead>
-									<TableCell className="hidden py-4 whitespace-normal wrap-anywhere sm:table-cell lg:py-2">{client.phone_number || "—"}</TableCell>
-									<TableCell className="py-4 text-center tabular-nums lg:py-2" aria-label={`${client.quotation_count} current quotations`}>{client.quotation_count}</TableCell>
-									<TableCell className="hidden py-4 lg:table-cell lg:py-2">{lastQuotation}</TableCell>
-									<TableCell className="hidden py-4 pr-4 lg:table-cell lg:py-2"><time dateTime={client.created_at}>{formatDate(client.created_at)}</time></TableCell>
+									<TableCell className="py-2">{client.phone_number || "—"}</TableCell>
+									<TableCell className="py-2 text-center tabular-nums" aria-label={`${client.quotation_count} current quotations`}>{client.quotation_count}</TableCell>
+									<TableCell className="py-2">{lastQuotation}</TableCell>
+									<TableCell className="py-2 pr-4"><time dateTime={client.created_at}>{formatClientRecordDate(client.created_at)}</time></TableCell>
 								</TableRow>
-								{isExpanded && <TableRow id={detailId} className="bg-muted/30 hover:bg-muted/30">
-									<TableCell colSpan={5} className="p-3 whitespace-normal sm:px-6 sm:py-3">
-										<ClientInquiryPreview clientId={client.id as Id<"clients">}>
-											{standaloneQuotations.length > 0 ? <div>
-												<p className="pb-2 text-xs text-muted-foreground">Hold down on a row to copy its details to clipboard.</p>
-												<ul aria-label={`Current quotations for ${client.name}`} className="@container rounded-lg border bg-card px-3">
-													{standaloneQuotations.map((q) => <QuotationRow key={q.id} q={q} />)}
-												</ul>
-											</div> : null}
+								{isExpanded && <TableRow id={detailId} className="hover:bg-transparent">
+									<TableCell colSpan={6} className="p-0 border-b whitespace-normal wrap-anywhere">
+										<ClientInquiryPreview clientId={client.id as Id<"clients">} recordInfoById={recordInfoById}>
+											{standaloneQuotations.length > 0 && <ClientExpandedQuotations items={standaloneQuotations.map(quotation => ({
+												...quotation,
+												kind: "standalone",
+												canEdit: true,
+											}))} />}
 										</ClientInquiryPreview>
 									</TableCell>
 								</TableRow>}

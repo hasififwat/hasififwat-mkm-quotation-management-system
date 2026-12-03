@@ -2,22 +2,24 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { BellRing, CalendarDays, Check, ChevronRight, Clock, Eye, FileText, MoreHorizontal, Pencil, Undo2, XCircle } from "lucide-react";
+import { BellRing, CalendarDays, ChevronRight, Clock, Eye, MoreHorizontal, Pencil, Undo2, XCircle } from "lucide-react";
 import { useMutation, useQueries, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "~/components/ui/card";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
+import { Separator } from "~/components/ui/separator";
+import { Skeleton } from "~/components/ui/skeleton";
 import { inquiryClosureLabel, inquiryStatusLabel } from "~/features/quotation/inquiry-display";
 import { revisionDate } from "~/features/quotation/revision-display";
 import { cn } from "~/lib/utils";
+import { ClientExpandedQuotations, formatQuotationAmount, optionTone, SectionLabel, StatusPill, type Tone } from "./ClientExpandedQuotations";
 
 type Inquiry = FunctionReturnType<typeof api.inquiries.forClient>["inquiries"][number];
 type Option = Inquiry["options"][number];
@@ -182,36 +184,13 @@ function TravelDates({ departure, returnDate }: { departure?: string | null; ret
   </span>;
 }
 
-function money(value: number) {
-  return currency.format(value).replaceAll("\u00a0", " ");
-}
-
-type Tone = "open" | "accepted" | "closed";
-
-const toneClass: Record<Tone, string> = {
-  open: "border-emerald-600/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:text-emerald-300",
-  accepted: "border-primary/30 bg-primary/10 text-primary",
-  closed: "border-border bg-muted text-muted-foreground",
-};
-
-function StatusPill({ tone, children }: { tone: Tone; children: string }) {
-  return <Badge variant="outline" className={cn("gap-1.5", toneClass[tone])}>
-    {tone === "accepted" ? <Check aria-hidden="true" strokeWidth={3} />
-      : <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />}
-    {children}
-  </Badge>;
-}
-
-const optionTone: Record<Option["status"], Tone> = { active: "open", accepted: "accepted", closed: "closed" };
-
 function InquiryQuotationList({ options, actionsEnabled, onReview }: {
   options: Option[];
   actionsEnabled: boolean;
-  onReview?: (option: Option, command: Command) => void;
+  onReview: (option: Option, command: Command) => void;
 }) {
   if (options.length === 0) return <p className="text-sm text-muted-foreground">No quotations in this Inquiry.</p>;
 
-  const preview = !onReview;
   const hasManageableOptions = actionsEnabled && options.some(option => option.status === "active");
 
   return <ul role="list" aria-label="Quotations" className="@container divide-y overflow-hidden rounded-lg border bg-card shadow-xs">
@@ -221,10 +200,7 @@ function InquiryQuotationList({ options, actionsEnabled, onReview }: {
       const closureLabel = closed ? inquiryClosureLabel[option.reason] : null;
 
       return <li key={option.family_id} className={cn(
-        "relative grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 px-3",
-        preview
-          ? "gap-x-3 gap-y-2 py-3 @min-[40rem]:grid-cols-[minmax(0,1fr)_8rem_8.5rem_4.5rem] @min-[40rem]:items-center @min-[40rem]:gap-x-4 @min-[40rem]:gap-y-0 @min-[40rem]:px-4 @min-[40rem]:py-1.5"
-          : "gap-y-1 py-2 @min-[29rem]:grid-cols-[minmax(0,1fr)_auto_auto_auto] @min-[29rem]:items-center",
+        "relative grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 px-3 gap-y-1 py-2 @min-[29rem]:grid-cols-[minmax(0,1fr)_auto_auto_auto] @min-[29rem]:items-center",
         option.status === "accepted" && "bg-primary/5 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-primary",
       )}>
         <div className="col-start-1 row-start-1 min-w-0">
@@ -233,46 +209,33 @@ function InquiryQuotationList({ options, actionsEnabled, onReview }: {
           </p>
         </div>
 
-        <div className={cn(
-          "col-span-2 col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground",
-          preview ? "gap-x-3 @min-[40rem]:col-span-1" : "@min-[29rem]:col-span-1",
-        )}>
-          {preview ? <span className="font-mono font-semibold wrap-anywhere">{option.reference}</span>
-            : <Link href={`/quotations/review/${option.revision_id}`} title="Preview quotation"
-              className="rounded-sm font-mono font-semibold text-primary wrap-anywhere hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              {option.reference}
-            </Link>}
+        <div className="col-span-2 col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground @min-[29rem]:col-span-1">
+          <Link href={`/quotations/review/${option.revision_id}`} title="Preview quotation"
+            className="rounded-sm font-mono font-semibold text-primary wrap-anywhere hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            {option.reference}
+          </Link>
           {option.package_year && <span>{option.package_year}</span>}
           <span className="inline-flex items-center gap-1 tabular-nums">
             <CalendarDays aria-hidden="true" className="size-3.5 shrink-0" />
             <TravelDates departure={option.departure_date} returnDate={option.return_date} />
           </span>
-          {!preview && closureLabel && <span className="basis-full wrap-anywhere">{closureLabel}</span>}
+          {closureLabel && <span className="basis-full wrap-anywhere">{closureLabel}</span>}
         </div>
 
-        <div className={cn(
-          "col-start-1 row-start-3 min-w-0 self-center",
-          preview ? "@min-[40rem]:col-start-2 @min-[40rem]:row-span-2 @min-[40rem]:row-start-1"
-            : "@min-[29rem]:col-start-2 @min-[29rem]:row-span-2 @min-[29rem]:row-start-1",
-        )}>
+        <div className="col-start-1 row-start-3 min-w-0 self-center @min-[29rem]:col-start-2 @min-[29rem]:row-span-2 @min-[29rem]:row-start-1">
           <StatusPill tone={optionTone[option.status]}>{inquiryStatusLabel[option.status]}</StatusPill>
-          {preview && closureLabel && <p className="mt-1 text-xs text-muted-foreground wrap-anywhere">{closureLabel}</p>}
         </div>
 
         <p className={cn(
-          "col-start-2 row-start-1 text-right font-semibold tabular-nums whitespace-nowrap",
-          preview ? "@min-[40rem]:col-start-3 @min-[40rem]:row-span-2"
-            : "@min-[29rem]:col-start-3 @min-[29rem]:row-span-2",
+          "col-start-2 row-start-1 text-right font-semibold tabular-nums whitespace-nowrap @min-[29rem]:col-start-3 @min-[29rem]:row-span-2",
           closed && "font-medium text-muted-foreground",
         )}>
-          {money(option.total_amount)}
+          {formatQuotationAmount(option.total_amount)}
         </p>
 
         <div className={cn(
-          "col-start-2 row-start-3 flex items-center self-center",
-          preview ? "w-[4.125rem] justify-self-end gap-0.5 @min-[40rem]:col-start-4 @min-[40rem]:row-span-2 @min-[40rem]:row-start-1"
-            : "justify-self-end @min-[29rem]:col-start-4 @min-[29rem]:row-span-2 @min-[29rem]:row-start-1",
-          !preview && (hasManageableOptions ? "w-24" : "w-8"),
+          "col-start-2 row-start-3 flex items-center self-center justify-self-end @min-[29rem]:col-start-4 @min-[29rem]:row-span-2 @min-[29rem]:row-start-1",
+          hasManageableOptions ? "w-24" : "w-8",
         )}>
           <Button asChild variant="ghost" size="icon-sm">
             <Link href={`/quotations/review/${option.revision_id}`} aria-label={`Preview quotation ${option.reference}`} title="Preview quotation">
@@ -285,7 +248,7 @@ function InquiryQuotationList({ options, actionsEnabled, onReview }: {
                 <Pencil aria-hidden="true" />
               </Link>
             </Button>
-            {onReview && <InquiryOptionActions option={option} onReview={command => onReview(option, command)} />}
+            <InquiryOptionActions option={option} onReview={command => onReview(option, command)} />
           </>}
         </div>
       </li>;
@@ -309,40 +272,75 @@ function useClientInquiries(clientId: Id<"clients">): FunctionReturnType<typeof 
   return useQueries(queries).clientInquiries;
 }
 
-export function ClientInquiryPreview({ clientId, children }: { clientId: Id<"clients">; children?: ReactNode }) {
+export function ClientInquiryPreview({ clientId, children, recordInfoById }: {
+  clientId: Id<"clients">;
+  children?: ReactNode;
+  recordInfoById?: ReadonlyMap<string, { created_at: string; updated_at?: string }>;
+}) {
   const result = useClientInquiries(clientId);
   const failed = result instanceof Error;
   const data = failed ? undefined : result;
   const inquiry = data ? selectPreviewInquiry(data.inquiries) : null;
   const outcome = inquiry?.outcome;
 
-  return <section className="min-w-0 space-y-3" aria-label="Client quotations">
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-2 border-l-3 border-primary pl-3">
-        <h3 className="font-semibold">{inquiry ? outcome ? "Last closed Inquiry" : "Open Inquiry" : "Current quotations"}</h3>
-        {outcome?.type === "accepted" && <StatusPill tone="accepted">Accepted</StatusPill>}
-        {inquiry && !outcome && data && <span className="text-xs text-muted-foreground">
-          <Countdown key={`${inquiry.deadline}:${data.server_now}`} deadline={inquiry.deadline} serverNow={data.server_now} />
-        </span>}
-        {outcome && outcome.type !== "accepted" && <span className="text-xs text-muted-foreground">
-          {inquiryClosureLabel[outcome.type]}
-        </span>}
-      </div>
-      <Link href={`/clients/${clientId}`} className="text-sm font-medium text-primary underline underline-offset-4">View client and history</Link>
-    </div>
-    {failed ? <>
-      <p role="alert" className="text-sm text-muted-foreground">Unable to load Inquiries.</p>
+  return <div role="region" aria-label="Client quotations" className="border-l-4 border-primary/40 bg-muted/20 px-6 py-4 space-y-4">
+    {failed ? <p role="alert" className="text-sm text-muted-foreground">Unable to load Inquiries.</p>
+      : !data ? <>
+        <p role="status" className="sr-only">Loading Inquiries…</p>
+        <div aria-hidden="true" className="grid min-w-[52rem] grid-cols-5 gap-6">
+          <div className="space-y-2">
+            <Skeleton className="h-3 w-20 max-w-full" />
+            <Skeleton className="h-4 w-4/5" />
+          </div>
+          <div className="space-y-2">
+            <Skeleton className="h-3 w-24 max-w-full" />
+            <Skeleton className="h-4 w-3/4" />
+          </div>
+          <div className="space-y-2">
+            <Skeleton className="h-3 w-24 max-w-full" />
+            <Skeleton className="h-4 w-1/2" />
+          </div>
+          <div className="space-y-2">
+            <Skeleton className="h-3 w-16 max-w-full" />
+            <Skeleton className="h-4 w-1/2" />
+          </div>
+          <div className="space-y-2">
+            <Skeleton className="h-3 w-16 max-w-full" />
+            <Skeleton className="h-4 w-3/4" />
+          </div>
+        </div>
+      </> : inquiry ? <>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <SectionLabel className="mb-0">{outcome ? "Last closed Inquiry" : "Open Inquiry"}</SectionLabel>
+          {outcome?.type === "accepted" ? <StatusPill tone="accepted">Accepted</StatusPill>
+            : outcome ? <span>{inquiryClosureLabel[outcome.type]}</span>
+              : <Countdown key={`${inquiry.deadline}:${data.server_now}`} deadline={inquiry.deadline} serverNow={data.server_now} />}
+        </div>
+        {inquiry.options.length > 0 ? <ClientExpandedQuotations items={inquiry.options.map(option => ({
+          kind: "inquiry",
+          id: option.revision_id,
+          ...recordInfoById?.get(option.revision_id),
+          quotation_number: option.reference,
+          package_name: option.package_name || "Package unavailable",
+          package_year: option.package_year,
+          departure_date: option.departure_date,
+          return_date: option.return_date,
+          status: option.status,
+          closureLabel: option.status === "closed" ? inquiryClosureLabel[option.reason] : null,
+          total_amount: option.total_amount,
+          canEdit: data.actions_enabled && option.status === "active",
+        }))} /> : <p className="text-sm text-muted-foreground">No quotations in this Inquiry.</p>}
+      </> : !children && <div className="flex flex-wrap items-center gap-3">
+        <p className="text-sm text-muted-foreground">No current quotations for this client.</p>
+        <Button asChild size="sm" variant="outline">
+          <Link href={`/quotations/create?client_id=${clientId}`}>Create quotation</Link>
+        </Button>
+      </div>}
+    {children && (failed || data) && <>
+      {(failed || inquiry) && <Separator />}
       {children}
-    </> : !data ? <p role="status" className="py-4 text-sm text-muted-foreground">Loading Inquiries…</p>
-      : inquiry ? <InquiryQuotationList options={inquiry.options} actionsEnabled={data.actions_enabled} />
-        : children ?? <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
-          <FileText aria-hidden="true" className="size-8 text-muted-foreground opacity-60" />
-          <p className="text-sm text-muted-foreground">No current quotations for this client.</p>
-          <Button asChild size="sm" variant="outline">
-            <Link href={`/quotations/create?client_id=${clientId}`}>Create quotation</Link>
-          </Button>
-        </div>}
-  </section>;
+    </>}
+  </div>;
 }
 
 function inquiryTone(inquiry: Inquiry): Tone {
