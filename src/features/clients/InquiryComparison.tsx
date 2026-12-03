@@ -272,7 +272,11 @@ function useClientInquiries(clientId: Id<"clients">): FunctionReturnType<typeof 
   return useQueries(queries).clientInquiries;
 }
 
-export function ClientInquiryPreview({ clientId, children }: { clientId: Id<"clients">; children?: ReactNode }) {
+export function ClientInquiryPreview({ clientId, children, recordInfoById }: {
+  clientId: Id<"clients">;
+  children?: ReactNode;
+  recordInfoById?: ReadonlyMap<string, { created_at: string; updated_at?: string }>;
+}) {
   const result = useClientInquiries(clientId);
   const failed = result instanceof Error;
   const data = failed ? undefined : result;
@@ -283,7 +287,7 @@ export function ClientInquiryPreview({ clientId, children }: { clientId: Id<"cli
     {failed ? <p role="alert" className="text-sm text-muted-foreground">Unable to load Inquiries.</p>
       : !data ? <>
         <p role="status" className="sr-only">Loading Inquiries…</p>
-        <div aria-hidden="true" className="grid grid-cols-3 gap-6">
+        <div aria-hidden="true" className="grid min-w-[52rem] grid-cols-5 gap-6">
           <div className="space-y-2">
             <Skeleton className="h-3 w-20 max-w-full" />
             <Skeleton className="h-4 w-4/5" />
@@ -296,6 +300,14 @@ export function ClientInquiryPreview({ clientId, children }: { clientId: Id<"cli
             <Skeleton className="h-3 w-24 max-w-full" />
             <Skeleton className="h-4 w-1/2" />
           </div>
+          <div className="space-y-2">
+            <Skeleton className="h-3 w-16 max-w-full" />
+            <Skeleton className="h-4 w-1/2" />
+          </div>
+          <div className="space-y-2">
+            <Skeleton className="h-3 w-16 max-w-full" />
+            <Skeleton className="h-4 w-3/4" />
+          </div>
         </div>
       </> : inquiry ? <>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -307,6 +319,7 @@ export function ClientInquiryPreview({ clientId, children }: { clientId: Id<"cli
         {inquiry.options.length > 0 ? <ClientExpandedQuotations items={inquiry.options.map(option => ({
           kind: "inquiry",
           id: option.revision_id,
+          ...recordInfoById?.get(option.revision_id),
           quotation_number: option.reference,
           package_name: option.package_name || "Package unavailable",
           package_year: option.package_year,

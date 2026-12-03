@@ -38,6 +38,7 @@ function loadClientViews(entry, data, hooks = {}, globals = {}) {
     "next/link": { default: "a" },
     "next/navigation": { useRouter: () => ({}), useSearchParams: () => new URLSearchParams() },
     "~/components/ui/button": { Button: "button" },
+    "~/components/ui/badge": { Badge: "badge" },
     "~/components/ui/separator": { Separator: "separator" },
     "~/components/ui/skeleton": { Skeleton: "skeleton" },
     "~/components/ui/table": {
@@ -161,7 +162,7 @@ test("the directory shows the no-current-quotations state only after a successfu
   assert.equal(showsEmptyQuotations(nodesOnError), false);
   assert.equal(nodesWhileLoading.find(node => node.props?.role === "status")?.props.children, "Loading Inquiries…");
   const loadingGrid = nodesWhileLoading.find(node => node.props?.["aria-hidden"] === "true");
-  assert.equal(loadingGrid.props.children.length, 3);
+  assert.equal(loadingGrid.props.children.length, 5);
   assert.ok(loadingGrid.props.children.every(column => elements(column).some(node => node.type === "skeleton")));
   assert.equal(showsEmptyQuotations(nodesWhileLoading), false);
   assert.equal(showsEmptyQuotations(nodesWhenEmpty), true);
@@ -181,10 +182,16 @@ function renderClientListing(inquiries = []) {
   const client = {
     id: "client-1", name: "Fixture Client", phone_number: "0123456789", created_at: "2026-12-01", last_quotation_at: "2026-12-02",
     quotation_count: 2 + inquiries.length,
-    quotations: ["first", "second"].map(id => ({
-      id, quotation_number: `Q-${id}`, status: "sent", total_amount: 100, package_name: `Package ${id}`,
-      pic_name: "Fixture PIC", branch: "Fixture Branch", created_at: "2026-12-01",
-    })),
+    quotations: [
+      ...["first", "second"].map((id, index) => ({
+        id, quotation_number: `1448H-000${index + 1}`, status: "sent", total_amount: 100, package_name: `Package ${id}`,
+        pic_name: "Fixture PIC", branch: "Fixture Branch", created_at: "2026-12-01", updated_at: "2026-12-02",
+      })),
+      ...inquiries.flatMap(inquiry => inquiry.options.map(option => ({
+        id: option.revision_id, inquiry_id: inquiry.id, quotation_number: option.reference,
+        created_at: "2026-11-24", updated_at: "2026-11-25",
+      }))),
+    ],
   };
 
   return () => {
@@ -257,6 +264,49 @@ test("Inquiry and standalone quotations share one surface with a divider between
     || node.props?.["aria-label"]?.startsWith("Preview quotation ")).map(node => node.props.href ?? node.type), [
     "/quotations/review/ongoing", "separator", "/quotations/review/first", "separator", "/quotations/review/second",
   ]);
+});
+
+function quotationSections(nodes, id) {
+  const row = nodes.find(node => node.type === "div" && Array.isArray(node.props?.children)
+    && node.props.children.length === 5
+    && elements(node.props.children[0]).some(child => child.props?.href === `/quotations/review/${id}`));
+  assert.ok(row, `Quotation ${id} has five distinct columns`);
+  return Array.from(row.props.children);
+}
+
+test("expanded standalone quotations separate quotation, PIC, record info, status, and amount", () => {
+  const render = renderClientListing();
+  render().find(node => node.props?.["aria-label"] === "Expand quotations for Fixture Client").props.onClick();
+  const sections = quotationSections(render(), "first");
+
+  assert.deepEqual(sections.map(section => textContent(section.props.children[0])), [
+    "Quotation", "PIC & Branch", "Record Info", "Status", "Amount",
+  ]);
+  assert.equal(textContent(sections[0]), "QuotationPackage first1448H-0001PreviewEdit");
+  assert.equal(textContent(sections[1]), "PIC & BranchFixture PICFixture Branch");
+  assert.equal(textContent(sections[2]), "Record InfoCreated: 01/12/2026Updated: 02/12/2026Year: 1448H");
+  assert.equal(textContent(sections[3]), "StatusSent");
+  assert.equal(textContent(sections[4]), "AmountRM 100.00");
+});
+
+test("expanded Inquiry options receive record dates by revision ID and separate status from amount", () => {
+  const open = inquiry("ongoing", null, "active");
+  open.options[0].reference = "1448H-0323-R2";
+  const render = renderClientListing([open]);
+  render().find(node => node.props?.["aria-label"] === "Expand quotations for Fixture Client").props.onClick();
+  const sections = quotationSections(render(), "ongoing");
+
+  assert.deepEqual(sections.map(section => textContent(section.props.children[0])), [
+    "Quotation", "Umrah Dates", "Record Info", "Status", "Amount",
+  ]);
+  assert.equal(textContent(sections[2]), "Record InfoCreated: 24/11/2026Updated: 25/11/2026Year: 1448H");
+  assert.equal(textContent(sections[3]), "StatusActive");
+  assert.equal(textContent(sections[4]), "AmountRM 100.00");
+});
+
+test("Inquiry record info shows a placeholder when dates and a standard quotation reference are absent", () => {
+  const nodes = previewElements({ inquiries: [inquiry("nonstandard", null, "active")], actions_enabled: true, server_now: 400 });
+  assert.equal(textContent(quotationSections(nodes, "nonstandard")[2]), "Record Info—");
 });
 
 test("the client detail timeline shows an inline error when Inquiries fail", () => {

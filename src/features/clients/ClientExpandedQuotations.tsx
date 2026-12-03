@@ -14,6 +14,9 @@ type QuotationSummary = {
 	package_year: string | null;
 	total_amount: number;
 	canEdit: boolean;
+	created_at?: string;
+	updated_at?: string;
+	hijri_year?: string | null;
 };
 
 type InquiryStatus = keyof typeof inquiryStatusLabel;
@@ -78,6 +81,10 @@ export function formatClientRecordDate(iso: string) {
 	return `${String(date.getDate()).padStart(2, "0")}/${String(date.getMonth() + 1).padStart(2, "0")}/${date.getFullYear()}`;
 }
 
+function quotationHijriYear(reference: string): string | null {
+	return /^([^-]+)-\d{4}(?:-R\d+)?$/.exec(reference)?.[1] ?? null;
+}
+
 function formatUmrahDate(value: string) {
 	const date = new Date(`${value}T00:00:00Z`);
 	if (!Number.isFinite(date.getTime())) return value;
@@ -105,8 +112,9 @@ export function SectionLabel({ children, className }: { children: ReactNode; cla
 function ExpandedQuotation({ item }: { item: ClientExpandedQuotation }) {
 	const closed = item.kind === "inquiry" && item.status === "closed";
 	const reviewUrl = `/quotations/review/${item.id}`;
+	const hijriYear = item.hijri_year ?? quotationHijriYear(item.quotation_number);
 
-	return <div className="grid grid-cols-3 gap-6">
+	return <div className="grid min-w-[52rem] grid-cols-5 gap-6">
 		<div>
 			<SectionLabel>Quotation</SectionLabel>
 			<p className={cn("text-sm font-medium wrap-anywhere", closed && "text-muted-foreground")}>
@@ -131,13 +139,10 @@ function ExpandedQuotation({ item }: { item: ClientExpandedQuotation }) {
 			</div>
 		</div>
 		{item.kind === "standalone" ? <div className="wrap-anywhere">
-			<SectionLabel>PIC &amp; Record</SectionLabel>
+			<SectionLabel>PIC &amp; Branch</SectionLabel>
 			<div className="space-y-0.5">
 				<p className="text-sm">{item.pic_name}</p>
 				{item.branch && <p className="text-xs text-muted-foreground">{item.branch}</p>}
-				<p className="text-xs text-muted-foreground">
-					Created: <span className="text-foreground">{formatClientRecordDate(item.created_at)}</span>
-				</p>
 			</div>
 		</div> : <div>
 			<SectionLabel>Umrah Dates</SectionLabel>
@@ -149,15 +154,31 @@ function ExpandedQuotation({ item }: { item: ClientExpandedQuotation }) {
 			</div>
 		</div>}
 		<div>
-			<SectionLabel>Status &amp; Amount</SectionLabel>
+			<SectionLabel>Record Info</SectionLabel>
+			<div className="space-y-0.5">
+				{item.created_at && <p className="text-xs text-muted-foreground">
+					Created: <span className="text-foreground">{formatClientRecordDate(item.created_at)}</span>
+				</p>}
+				{item.updated_at && <p className="text-xs text-muted-foreground">
+					Updated: <span className="text-foreground">{formatClientRecordDate(item.updated_at)}</span>
+				</p>}
+				{hijriYear && <p className="text-xs text-muted-foreground">
+					Year: <span className="text-foreground">{hijriYear}</span>
+				</p>}
+				{!item.created_at && !item.updated_at && !hijriYear && <p className="text-xs text-muted-foreground">—</p>}
+			</div>
+		</div>
+		<div>
+			<SectionLabel>Status</SectionLabel>
+			{item.kind === "standalone" ? <Badge variant={STATUS_VARIANT[item.status] ?? "secondary"}>
+				{item.status.charAt(0).toUpperCase() + item.status.slice(1)}
+			</Badge> : <StatusPill tone={optionTone[item.status]}>{inquiryStatusLabel[item.status]}</StatusPill>}
+		</div>
+		<div>
+			<SectionLabel>Amount</SectionLabel>
 			<p className={cn("text-sm font-mono font-semibold tabular-nums wrap-anywhere", closed && "font-medium text-muted-foreground")}>
 				{formatQuotationAmount(item.total_amount)}
 			</p>
-			<div className="mt-1">
-				{item.kind === "standalone" ? <Badge variant={STATUS_VARIANT[item.status] ?? "secondary"}>
-					{item.status.charAt(0).toUpperCase() + item.status.slice(1)}
-				</Badge> : <StatusPill tone={optionTone[item.status]}>{inquiryStatusLabel[item.status]}</StatusPill>}
-			</div>
 		</div>
 	</div>;
 }

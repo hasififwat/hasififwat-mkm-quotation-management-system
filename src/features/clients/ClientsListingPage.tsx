@@ -29,6 +29,7 @@ type ClientQuotation = {
 	pic_name: string;
 	branch?: string;
 	created_at: string;
+	updated_at?: string;
 };
 
 export type ClientWithStats = {
@@ -289,6 +290,10 @@ export default function ClientsListingPage({
 							const isExpanded = expandedClientId === client.id;
 							const detailId = `client-${client.id}-details`;
 							const standaloneQuotations = isExpanded ? client.quotations.filter((quotation) => !quotation.inquiry_id) : [];
+							const recordInfoById = isExpanded ? new Map(client.quotations.map(quotation => [quotation.id, {
+								created_at: quotation.created_at,
+								updated_at: quotation.updated_at,
+							}])) : undefined;
 							const lastQuotation = client.last_quotation_at
 								? <time dateTime={client.last_quotation_at}>{formatClientRecordDate(client.last_quotation_at)}</time>
 								: "—";
@@ -328,7 +333,7 @@ export default function ClientsListingPage({
 								</TableRow>
 								{isExpanded && <TableRow id={detailId} className="hover:bg-transparent">
 									<TableCell colSpan={6} className="p-0 border-b whitespace-normal wrap-anywhere">
-										<ClientInquiryPreview clientId={client.id as Id<"clients">}>
+										<ClientInquiryPreview clientId={client.id as Id<"clients">} recordInfoById={recordInfoById}>
 											{standaloneQuotations.length > 0 && <ClientExpandedQuotations items={standaloneQuotations.map(quotation => ({
 												...quotation,
 												kind: "standalone",
