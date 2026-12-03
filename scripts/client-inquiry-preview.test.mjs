@@ -179,7 +179,7 @@ function renderClientListing(inquiries = []) {
     },
   });
   const client = {
-    id: "client-1", name: "Fixture Client", created_at: "2026-12-01", last_quotation_at: null,
+    id: "client-1", name: "Fixture Client", phone_number: "0123456789", created_at: "2026-12-01", last_quotation_at: "2026-12-02",
     quotation_count: 2 + inquiries.length,
     quotations: ["first", "second"].map(id => ({
       id, quotation_number: `Q-${id}`, status: "sent", total_amount: 100, package_name: `Package ${id}`,
@@ -205,6 +205,22 @@ test("the Clients listing shows the history link beneath the name while the quot
   assert.equal(nameAndLink[1].props.href, "/clients/client-1");
   assert.equal(nodes.find(node => node.props?.["aria-label"] === "Expand quotations for Fixture Client").props["aria-expanded"], false);
   assert.ok(nodes.every(node => node.props?.["aria-label"] !== "Client quotations"));
+});
+
+test("the Clients listing keeps all six columns and client metadata in their dedicated cells", () => {
+  const nodes = renderClientListing()();
+  const header = nodes.find(node => node.type === "thead");
+  assert.deepEqual(elements(header).filter(node => node.type === "th").map(textContent), [
+    "", "Name", "Phone", "Quotations", "Last Quotation", "Client Since",
+  ]);
+  const body = nodes.find(node => node.type === "tbody");
+  const cells = elements(body).filter(node => node.type === "th" || node.type === "td");
+  assert.equal(cells.length, 6);
+  assert.equal(textContent(cells[1]), "Fixture ClientView client and history");
+  assert.deepEqual([cells[2], cells[4], cells[5]].map(textContent), ["0123456789", "02/12/2026", "01/12/2026"]);
+  assert.deepEqual([cells[4], cells[5]].map(cell => elements(cell).find(node => node.type === "time").props.dateTime), [
+    "2026-12-02", "2026-12-01",
+  ]);
 });
 
 test("the expanded Clients row stacks standalone quotations with Preview and Edit and no copy gesture", () => {

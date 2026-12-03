@@ -283,7 +283,7 @@ export function ClientInquiryPreview({ clientId, children }: { clientId: Id<"cli
     {failed ? <p role="alert" className="text-sm text-muted-foreground">Unable to load Inquiries.</p>
       : !data ? <>
         <p role="status" className="sr-only">Loading Inquiries…</p>
-        <div aria-hidden="true" className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-6">
+        <div aria-hidden="true" className="grid grid-cols-3 gap-6">
           <div className="space-y-2">
             <Skeleton className="h-3 w-20 max-w-full" />
             <Skeleton className="h-4 w-4/5" />

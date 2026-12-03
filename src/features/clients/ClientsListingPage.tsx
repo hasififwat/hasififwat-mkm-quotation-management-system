@@ -265,15 +265,15 @@ export default function ClientsListingPage({
 				{loadStatus === "failed" && (
 					<p role="alert" className="px-4 py-3 text-sm text-muted-foreground">Unable to load clients.</p>
 				)}
-				<Table aria-label="Clients" aria-busy={isLoading} className="table-fixed">
+				<Table aria-label="Clients" aria-busy={isLoading} className="min-w-full">
 					<TableHeader>
 						<TableRow className="hover:bg-transparent">
-							<TableHead className="w-[12%] sm:w-[7%] lg:w-[5%]" />
-							<TableHead scope="col" className="w-[62%] sm:w-[47%] lg:w-[29%]">Name</TableHead>
-							<TableHead scope="col" className="hidden sm:table-cell sm:w-[28%] lg:w-[16%]">Phone</TableHead>
-							<TableHead scope="col" className="w-[26%] text-center whitespace-normal wrap-anywhere sm:w-[18%] lg:w-[14%]">Quotations</TableHead>
-							<TableHead scope="col" className="hidden lg:table-cell lg:w-[18%] whitespace-normal">Last Quotation</TableHead>
-							<TableHead scope="col" className="hidden lg:table-cell lg:w-[18%] pr-4 whitespace-normal">Client Since</TableHead>
+							<TableHead />
+							<TableHead scope="col">Name</TableHead>
+							<TableHead scope="col">Phone</TableHead>
+							<TableHead scope="col" className="text-center">Quotations</TableHead>
+							<TableHead scope="col">Last Quotation</TableHead>
+							<TableHead scope="col" className="pr-4">Client Since</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -294,7 +294,7 @@ export default function ClientsListingPage({
 								: "—";
 							return <Fragment key={client.id}>
 								<TableRow>
-									<TableCell className="pt-2.5 pb-2 pl-3 pr-1 align-top lg:py-2 lg:align-middle">
+									<TableCell className="py-2 pl-3 pr-1">
 										<Button
 											type="button"
 											variant="ghost"
@@ -311,25 +311,20 @@ export default function ClientsListingPage({
 											)} />
 										</Button>
 									</TableCell>
-									<TableHead scope="row" className="h-auto py-3 font-normal whitespace-normal text-foreground lg:py-2">
-										<div className="flex flex-col gap-1 min-w-0">
-											<span className="font-semibold text-sm wrap-anywhere">{client.name}</span>
+									<TableHead scope="row" className="h-auto py-2 font-normal text-foreground">
+										<div className="flex flex-col gap-1">
+											<span className="font-semibold text-sm">{client.name}</span>
 											<div className="flex items-center gap-2 min-h-3">
-												<Button variant="ghost" size="sm" className="h-auto p-0 text-xs text-muted-foreground w-fit max-w-full whitespace-normal hover:text-primary" asChild>
+												<Button variant="ghost" size="sm" className="h-auto p-0 text-xs text-muted-foreground w-fit hover:text-primary" asChild>
 													<Link href={`/clients/${client.id}`}>View client and history</Link>
 												</Button>
 											</div>
-											<div className="mt-1 space-y-1 text-xs text-muted-foreground wrap-anywhere lg:hidden">
-												<p className="sm:hidden">{client.phone_number || "No phone number"}</p>
-												<p>Last quotation {lastQuotation}</p>
-												<p>Client since <time dateTime={client.created_at}>{formatClientRecordDate(client.created_at)}</time></p>
-											</div>
 										</div>
 									</TableHead>
-									<TableCell className="hidden py-4 whitespace-normal wrap-anywhere sm:table-cell lg:py-2">{client.phone_number || "—"}</TableCell>
-									<TableCell className="py-4 text-center tabular-nums lg:py-2" aria-label={`${client.quotation_count} current quotations`}>{client.quotation_count}</TableCell>
-									<TableCell className="hidden py-4 lg:table-cell lg:py-2">{lastQuotation}</TableCell>
-									<TableCell className="hidden py-4 pr-4 lg:table-cell lg:py-2"><time dateTime={client.created_at}>{formatClientRecordDate(client.created_at)}</time></TableCell>
+									<TableCell className="py-2">{client.phone_number || "—"}</TableCell>
+									<TableCell className="py-2 text-center tabular-nums" aria-label={`${client.quotation_count} current quotations`}>{client.quotation_count}</TableCell>
+									<TableCell className="py-2">{lastQuotation}</TableCell>
+									<TableCell className="py-2 pr-4"><time dateTime={client.created_at}>{formatClientRecordDate(client.created_at)}</time></TableCell>
 								</TableRow>
 								{isExpanded && <TableRow id={detailId} className="hover:bg-transparent">
 									<TableCell colSpan={6} className="p-0 border-b whitespace-normal wrap-anywhere">

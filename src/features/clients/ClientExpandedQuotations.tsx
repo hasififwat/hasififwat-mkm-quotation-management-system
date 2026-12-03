@@ -106,7 +106,7 @@ function ExpandedQuotation({ item }: { item: ClientExpandedQuotation }) {
 	const closed = item.kind === "inquiry" && item.status === "closed";
 	const reviewUrl = `/quotations/review/${item.id}`;
 
-	return <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-6">
+	return <div className="grid grid-cols-3 gap-6">
 		<div>
 			<SectionLabel>Quotation</SectionLabel>
 			<p className={cn("text-sm font-medium wrap-anywhere", closed && "text-muted-foreground")}>
