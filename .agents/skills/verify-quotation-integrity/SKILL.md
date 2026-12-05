@@ -22,7 +22,7 @@ it does not replace them with a hand-written model of their control flow.
 From the repository root, after its normal `pnpm install`:
 
 ```sh
-node .agents/skills/verify-quotation-integrity/scripts/check.mjs
+node scripts/check-quotation-integrity.mjs
 ```
 
 The executable helper prints a JSON summary with an evidence path. It creates a
@@ -103,15 +103,14 @@ part of maintaining this verification unless the user requests that fix.
 ## Prove the checker can fail
 
 ```sh
-node .agents/skills/verify-quotation-integrity/scripts/check.mjs --self-test
+node scripts/check-quotation-integrity.mjs --self-test
 ```
 
-This writes scratch copies of the actual source, removing each operation's
+This tests in-memory copies of the actual source, removing each operation's
 flight association guard and session guard separately. Every mutant must
 produce new failures for its corresponding property. It reruns the untouched
-source and requires the baseline to be identical. Scratch source and
-counterexamples remain beside the evidence JSON. Product files are never
-patched by this self-test.
+source and requires the baseline to be identical. The evidence JSON records
+counterexamples. Product files are never patched by this self-test.
 
 The repaired baseline exits `0`. Inspect all four `mutationTests` entries for
 `detected: true` and require `baselineRestored: true`. An adapter error or a
@@ -119,10 +118,10 @@ missing authenticated success witness invalidates the check.
 
 ## Coverage and synchronization
 
-Read [coverage.json](references/coverage.json) before interpreting a result.
+Read [coverage.json](../../../docs/evidence/quotation-integrity/coverage.json) before interpreting a result.
 It records the inspected commit, exact working-tree source digest, functions,
-and supporting entry points. This source is uncommitted at generation, so the
-commit alone does not identify the verified implementation.
+and supporting entry points. Use the source digest alongside the commit to
+identify the verified implementation.
 
 On changes to `create`/`update`, their helper calls, auth, database operations,
 or supporting route/client code, inspect the diff and current source. Adjust
