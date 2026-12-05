@@ -10,27 +10,33 @@ import { getMappedHijriYear } from "../src/domain/umrah-years";
 import { requireDescriptions, requirePrices, requireFlightDates } from "../src/domain/submission-validation";
 
 const pricedLine = { price: v.number(), pax: v.number() };
-const replacement = v.object({
+const replaceClient = v.object({ mode: v.literal("replace"), id: v.id("clients") });
+const replaceSelection = v.object({
   mode: v.literal("replace"), package_id: v.id("packages"), flight_id: v.id("package_flights"),
   reviewed_context: v.string(),
   rooms: v.array(v.object({ room_type: v.string(), ...pricedLine })),
 });
+const replaceExtras = v.object({
+  mode: v.literal("replace"),
+  addons: v.array(v.object({ name: v.string(), ...pricedLine })),
+  discounts: v.array(v.object({ name: v.string(), ...pricedLine })),
+});
 const fields = {
   request_key: v.string(), pic_name: v.string(), branch: v.string(), notes: v.string(),
-  client: v.union(v.object({ mode: v.literal("retain") }), v.object({ mode: v.literal("replace"), id: v.id("clients") })),
-  selection: v.union(replacement, v.object({ mode: v.literal("retain"), rooms: v.optional(v.array(v.object({source_item_id: v.id("quotation_items"), ...pricedLine}))) })),
-  extras: v.union(v.object({ mode: v.literal("retain") }), v.object({ mode: v.literal("replace"),
-    addons: v.array(v.object({ name: v.string(), ...pricedLine })),
-    discounts: v.array(v.object({ name: v.string(), ...pricedLine })),
-  })),
 };
-export const saveCommand = v.union(
-  v.object({ operation: v.literal("create"), inquiry_destination: v.optional(inquiryDestination), ...fields }),
+const saveCommandValidator = v.union(
+  v.object({ operation: v.literal("create"), inquiry_destination: v.optional(inquiryDestination),
+    client: replaceClient, selection: replaceSelection, extras: replaceExtras, ...fields }),
   v.object({ operation: v.literal("append"), family_id: v.id("quotation_families"),
     source_revision_id: v.id("quotations"), expected_current_id: v.id("quotations"),
-    expected_inquiry_cycle: v.optional(v.number()), ...fields }),
+    expected_inquiry_cycle: v.optional(v.number()),
+    client: v.union(v.object({ mode: v.literal("retain") }), replaceClient),
+    selection: v.union(replaceSelection, v.object({ mode: v.literal("retain"), rooms: v.optional(v.array(v.object({source_item_id: v.id("quotation_items"), ...pricedLine}))) })),
+    extras: v.union(v.object({ mode: v.literal("retain") }), replaceExtras),
+    ...fields }),
 );
-export type SaveCommand = Infer<typeof saveCommand>;
+export { saveCommandValidator as saveCommand };
+export type SaveCommand = Infer<typeof saveCommandValidator>;
 export type SavedItem = Omit<Doc<"quotation_items">, "_id" | "_creationTime" | "quotation_id" | "created_at">;
 export type FrozenQuotationDocumentV1 = Pick<Doc<"quotations">,
   "client_id" | "client_name" | "package_id" | "flight_id" | "package_snapshot" |
@@ -201,7 +207,7 @@ export async function saveRevision(ctx: MutationCtx, actor: string, command: Sav
   return result;
 }
 
-export const save = mutation({ args: {command: saveCommand}, handler: async (ctx, {command}) => {
+export const save = mutation({ args: {command: saveCommandValidator}, handler: async (ctx, {command}) => {
   const actor = await getAuthUserId(ctx);
   if (!actor) throw new Error("Not authenticated");
   return saveRevision(ctx, actor, command);

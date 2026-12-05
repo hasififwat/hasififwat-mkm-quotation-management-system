@@ -926,17 +926,10 @@ export const backfillMissingHotelsFromTemplates = mutation({
       ctx.db.query("hotel_templates").collect(),
     ]);
 
-    const existingTypesByPackageId = new Map<
-      (typeof packages)[number]["_id"],
-      Set<string>
-    >();
+    const existingTypesByPackageId = new Map<string, Set<string>>();
 
     for (const hotel of packageHotels) {
-      const packageId = hotel.package_id;
-      if (typeof packageId === "string") {
-        continue;
-      }
-
+      const packageId = String(hotel.package_id);
       const normalizedType = hotel.hotel_type.trim().toLowerCase();
       const existing = existingTypesByPackageId.get(packageId);
       if (existing) {
@@ -950,8 +943,9 @@ export const backfillMissingHotelsFromTemplates = mutation({
     const insertedByTemplateType: Record<string, number> = {};
 
     for (const pkg of packages) {
+      const packageId = String(pkg._id);
       const existingTypes =
-        existingTypesByPackageId.get(pkg._id) ?? new Set<string>();
+        existingTypesByPackageId.get(packageId) ?? new Set<string>();
 
       for (const template of hotelTemplates) {
         const normalizedTemplateType = template.hotel_type.trim().toLowerCase();
@@ -975,8 +969,6 @@ export const backfillMissingHotelsFromTemplates = mutation({
         insertedByTemplateType[template.hotel_type] =
           (insertedByTemplateType[template.hotel_type] ?? 0) + 1;
       }
-
-      existingTypesByPackageId.set(pkg._id, existingTypes);
     }
 
     return {

@@ -38,12 +38,12 @@ import {
 } from "@/components/ui/drawer";
 import { FieldLabel } from "~/components/ui/field";
 import { useIsMobile } from "~/hooks/use-mobile";
+import { formatRoomOccupancy } from "~/domain/package-room-types";
 
 type PackageWithRooms = FunctionReturnType<
 	typeof api.packages.listWithRooms
 >[number];
 type Flight = PackageWithRooms["flights"][number];
-type Room = PackageWithRooms["rooms"][number];
 
 interface Props {
 	pkg: PackageWithRooms;
@@ -101,6 +101,15 @@ const PackagePreviewModal: React.FC<Props> = ({ pkg, open, onOpenChange }) => {
 			maximumFractionDigits: 0,
 		}).format(price);
 	};
+
+	const roomPrices = pkg.rooms
+		.filter((room) => room.enabled)
+		.map((room) => ({ room, ...formatRoomOccupancy(room.room_type) }))
+		.sort((a, b) => (b.occupancy ?? 0) - (a.occupancy ?? 0))
+		.map(({ room, label }) => ({
+			id: room._id,
+			text: `Bilik ${label} : ${formatPrice(room.price)}`,
+		}));
 
 	const getFlightRoute = (departure: string, returnSector: string) => {
 		// Extract airport codes (e.g., KULMED -> KUL MED)
@@ -185,26 +194,7 @@ const PackagePreviewModal: React.FC<Props> = ({ pkg, open, onOpenChange }) => {
 			);
 
 			// Room prices
-			const sortedRooms = pkg.rooms
-				.filter((room: Room) => room.enabled)
-				.sort((a: Room, b: Room) => {
-					const order: Record<string, number> = {
-						Quad: 1,
-						Triple: 2,
-						Double: 3,
-					};
-					return (order[a.room_type] || 99) - (order[b.room_type] || 99);
-				});
-
-			sortedRooms.forEach((room: Room) => {
-				const roomNum =
-					room.room_type === "Quad"
-						? "4"
-						: room.room_type === "Triple"
-							? "3"
-							: "2";
-				lines.push(`Bilik ${roomNum} : ${formatPrice(room.price)}`);
-			});
+			lines.push(...roomPrices.map((room) => room.text));
 		});
 
 		// Empty line
@@ -339,30 +329,9 @@ const PackagePreviewModal: React.FC<Props> = ({ pkg, open, onOpenChange }) => {
 										</div>
 
 										<div className="pt-2 space-y-1">
-											{pkg.rooms
-												.filter((room: Room) => room.enabled)
-												.sort((a: Room, b: Room) => {
-													const order: Record<string, number> = {
-														Quad: 1,
-														Triple: 2,
-														Double: 3,
-													};
-													return (
-														(order[a.room_type] || 99) -
-														(order[b.room_type] || 99)
-													);
-												})
-												.map((room: Room) => (
-													<div key={room._id}>
-														Bilik{" "}
-														{room.room_type === "Quad"
-															? "4"
-															: room.room_type === "Triple"
-																? "3"
-																: "2"}{" "}
-														: {formatPrice(room.price)}
-													</div>
-												))}
+											{roomPrices.map((room) => (
+												<div key={room.id}>{room.text}</div>
+											))}
 										</div>
 									</div>
 								))}
