@@ -157,6 +157,19 @@ export type SyncPlan = {
   flightsToPromote: string[]; // DB flight IDs to mark source: "sync"
 };
 
+export function countSyncPlanWrites(plan: SyncPlan): number {
+  const counts = {
+    packagesToCreate: plan.packagesToCreate.length,
+    packagesToUpdate: plan.packagesToUpdate.length,
+    packagesToPromote: plan.packagesToPromote.length,
+    flightsToAdd: plan.flightsToAdd.length,
+    flightsToUpdate: plan.flightsToUpdate.length,
+    flightsToRemove: plan.flightsToRemove.length,
+    flightsToPromote: plan.flightsToPromote.length,
+  } satisfies Record<Exclude<keyof SyncPlan, "errors">, number>;
+  return Object.values(counts).reduce((total, count) => total + count, 0);
+}
+
 export type ApplyProgress = {
   phase: "packages" | "flights" | "done";
   done: number;

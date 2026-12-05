@@ -6,6 +6,30 @@ import {load,state,create,form,reviewedQuote,quotations} from './helpers/submiss
 const revisions=load(path.resolve('convex/quotationRevisionSaves.ts'));
 const migration=load(path.resolve('convex/quotationFamilyMigration.ts'));
 const plain=value=>JSON.parse(JSON.stringify(value));
+
+const registeredCommand = JSON.parse(revisions.save.exportArgs()).value.command.fieldType;
+function registeredIntentModes(operation, intent) {
+  assert.equal(registeredCommand.type, 'union');
+  const branch = registeredCommand.value.find(({value}) => value.operation.fieldType.value === operation);
+  assert.equal(branch.value.operation.fieldType.type, 'literal');
+  const validator = branch.value[intent].fieldType;
+  const alternatives = validator.type === 'union' ? validator.value : [validator];
+  return alternatives.map(alternative => {
+    assert.equal(alternative.type, 'object');
+    const mode = alternative.value.mode;
+    assert.equal(mode.optional, false);
+    assert.equal(mode.fieldType.type, 'literal');
+    return mode.fieldType.value;
+  });
+}
+
+for (const intent of ['client', 'selection', 'extras']) {
+  test(`the registered save validator rejects retain for create ${intent} and accepts it for append`, () => {
+    assert.deepEqual(registeredIntentModes('create', intent), ['replace']);
+    assert.deepEqual(registeredIntentModes('append', intent).sort(), ['replace', 'retain']);
+  });
+}
+
 async function fixture(historicalDeparture) {
   const s=state();const pkg=await create(s,form());
   const payload=await reviewedQuote(s,pkg,s.tables.package_flights[0]._id);

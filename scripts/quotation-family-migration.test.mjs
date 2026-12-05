@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { test } from 'node:test';
 import { load, state, create, form, reviewedQuote, quotations } from './helpers/submission-fixtures.mjs';
 const migration = load(path.resolve('convex/quotationFamilyMigration.ts'));
+const revisions = load(path.resolve('convex/quotationRevisionSaves.ts'));
 const identity = load(path.resolve('convex/lib/quotationFamilyIdentity.ts'));
 const clients = load(path.resolve('convex/clients.ts'));
 const profiles = load(path.resolve('convex/profiles.ts'));
@@ -75,6 +76,37 @@ test('bounded backfill preserves IDs, references, exact saved content and attach
   assert.deepEqual(plain(s.tables.quotation_families),families);
   assert.equal(savedContent(s),before);
   assert.equal((await freeze(s)),s.tables.quotation_family_migrations[0]._id);
+});
+
+test('a modern save beyond the first quotation page blocks restart without moving the checkpoint', async () => {
+  const {s, payload} = await fixture(2);
+  await freeze(s);
+  assert.equal((await backfill(s, {dryRun: false})).done, true);
+  const checkpoint = structuredClone(s.tables.quotation_family_migrations[0]);
+  await s.ctx.db.insert('quotation_revision_release', {key: 'revision-v1', enabled: true});
+  const saved = await revisions.save._handler(s.ctx, {command: {
+    operation: 'create', request_key: randomUUID(), pic_name: 'Fixture', branch: 'Fixture', notes: '',
+    client: {mode: 'replace', id: payload.client_id},
+    inquiry_destination: {canonical_client_id: payload.client_id, inquiry_id: null, cycle: null},
+    selection: {
+      mode: 'replace', package_id: payload.package_id, flight_id: payload.flight_id,
+      reviewed_context: payload.reviewed_context, rooms: payload.selected_rooms,
+    },
+    extras: {mode: 'replace', addons: [], discounts: []},
+  }});
+  const firstPage = await inventory(s, 'quotations', null, 1);
+  assert.deepEqual(Array.from(firstPage.page[0].blockers), []);
+  const laterPage = await inventory(s, 'quotations', firstPage.continueCursor, 2);
+  assert.ok(laterPage.page.some(row => row.id === saved.id));
+  assert.equal(s.tables.quotation_save_receipts[0].result.id, saved.id);
+
+  for (const dryRun of [false, true]) {
+    s.operations.length = 0;
+    await assert.rejects(() => backfill(s, {dryRun, restart: true, limit: 1}), /cannot restart after a quotation revision has been saved/);
+    assert.equal(s.operations.some(([operation, table]) => operation === 'query' && table === 'quotations'), false);
+    assert.deepEqual(writes(s), []);
+    assert.deepEqual(s.tables.quotation_family_migrations[0], checkpoint);
+  }
 });
 
 for (const revision of [0,2]) test(`shared base blocks rather than inventing ancestry for revision ${revision}`,async()=>{

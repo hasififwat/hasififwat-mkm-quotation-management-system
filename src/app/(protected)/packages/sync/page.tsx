@@ -43,6 +43,7 @@ import {
   parseMffCsv,
   parsePriceListCsv,
 } from "~/features/packages/sync/parsers";
+import { countSyncPlanWrites } from "~/features/packages/sync/types";
 import type {
   ApplyProgress,
   ApplyResult,
@@ -708,7 +709,8 @@ function FlightDiffStep({
   const willRemove    = rows.filter(r => r.status === "removed" && r.season !== "2026/2027");
   const legacySkipped = rows.filter(r => r.status === "removed" && r.season === "2026/2027");
   const noDbPkg       = rows.filter(r => r.status === "no_db_package");
-  const unchanged     = rows.filter(r => r.status === "unchanged");
+  const unchanged     = rows.filter(r => r.status === "unchanged" && r.notes !== "promote");
+  const promotions    = rows.filter(r => r.status === "unchanged" && r.notes === "promote" && r.db_flight_id);
   const edited        = rows.filter(r => r.status === "edited");
 
   // Group flights by "package|season"
@@ -944,11 +946,17 @@ function FlightDiffStep({
       )}
 
       {/* Nothing to change */}
-      {added.length === 0 && edited.length === 0 && willRemove.length === 0 && noDbPkg.length === 0 && (
+      {added.length === 0 && edited.length === 0 && willRemove.length === 0 && noDbPkg.length === 0 && promotions.length === 0 && (
         <div className="text-center py-8 text-muted-foreground">
           <CheckCircle2 className="w-8 h-8 mx-auto mb-2 text-green-500" />
           <p className="text-sm">No changes to the {unchanged.length} recognized flight matches. Missing saved flights are preserved unless removal is authorized.</p>
         </div>
+      )}
+
+      {promotions.length > 0 && (
+        <p className="text-sm text-muted-foreground text-center">
+          {promotions.length} matched {promotions.length === 1 ? "flight will" : "flights will"} be classified as sync.
+        </p>
       )}
 
       {unchanged.length > 0 && (added.length > 0 || edited.length > 0 || willRemove.length > 0) && (
@@ -1183,20 +1191,16 @@ export default function PackageSyncPage() {
     setStep(3);
   }
 
-  const totalChanges = plan
-    ? plan.packagesToCreate.length + plan.packagesToUpdate.length +
-      plan.flightsToAdd.length + plan.flightsToUpdate.length + plan.flightsToRemove.length
-    : 0;
+  const totalChanges = plan ? countSyncPlanWrites(plan) : 0;
+  const changeLabel = totalChanges === 1 ? "change" : "changes";
 
   const applying = progress !== null && progress.phase !== "done";
 
   async function handleApply() {
-    if (!plan || plan.errors.length > 0) return;
+    if (!plan || totalChanges === 0 || plan.errors.length > 0) return;
     setResult(null);
 
-    const total =
-      plan.packagesToCreate.length + plan.packagesToUpdate.length +
-      plan.flightsToAdd.length + plan.flightsToUpdate.length + plan.flightsToRemove.length;
+    const total = totalChanges;
 
     let done = 0;
     const errors: string[] = [];
@@ -1251,6 +1255,7 @@ export default function PackageSyncPage() {
       try {
         await promotePackageToSync({ ids: plan.packagesToPromote });
       } catch (e) { errors.push(`Promote packages: ${syncErrorMessage(e)}`); }
+      done += plan.packagesToPromote.length;
     }
 
     const packagesWithFailedFlightWrites = new Set<string>();
@@ -1320,9 +1325,10 @@ export default function PackageSyncPage() {
       try {
         await promoteToSync({ ids: plan.flightsToPromote });
       } catch (e) { errors.push(`Promote flights: ${syncErrorMessage(e)}`); }
+      done += plan.flightsToPromote.length;
     }
 
-    setProgress({ phase: "done", done: total, total, current: "Done" });
+    setProgress({ phase: "done", done, total, current: "Done" });
     setResult({ created, updated, flightsAdded, flightsUpdated, flightsRemoved, errors });
   }
 
@@ -1518,8 +1524,8 @@ export default function PackageSyncPage() {
           {plan && totalChanges > 0 && !applying && !result && (
             <Card>
               <CardHeader className="flex flex-row items-center justify-between pb-2">
-                <CardTitle className="text-base">Review {totalChanges} changes</CardTitle>
-                <Button onClick={handleApply} disabled={plan.errors.length > 0}>Apply {totalChanges} changes</Button>
+                <CardTitle className="text-base">Review {totalChanges} {changeLabel}</CardTitle>
+                <Button onClick={handleApply} disabled={plan.errors.length > 0}>Apply {totalChanges} {changeLabel}</Button>
               </CardHeader>
               <div className="px-6 pb-4 grid grid-cols-2 sm:grid-cols-4 gap-3 border-b">
                 <div className="rounded-lg border bg-green-50 dark:bg-green-950/20 p-3 text-center">
@@ -1542,6 +1548,18 @@ export default function PackageSyncPage() {
                   <p className="text-2xl font-bold text-red-700 dark:text-red-400">{plan.flightsToRemove.length}</p>
                   <p className="text-xs text-muted-foreground mt-0.5">Flights to remove</p>
                 </div>
+                {plan.packagesToPromote.length > 0 && (
+                  <div className="rounded-lg border bg-blue-50 dark:bg-blue-950/20 p-3 text-center">
+                    <p className="text-2xl font-bold text-blue-700 dark:text-blue-400">{plan.packagesToPromote.length}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Packages to classify as sync</p>
+                  </div>
+                )}
+                {plan.flightsToPromote.length > 0 && (
+                  <div className="rounded-lg border bg-blue-50 dark:bg-blue-950/20 p-3 text-center">
+                    <p className="text-2xl font-bold text-blue-700 dark:text-blue-400">{plan.flightsToPromote.length}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">Flights to classify as sync</p>
+                  </div>
+                )}
               </div>
               <CardContent className="p-0">
                 <Accordion type="multiple" defaultValue={["merged"]}>

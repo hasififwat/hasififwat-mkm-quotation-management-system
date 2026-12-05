@@ -1,6 +1,7 @@
 "use client";
 
-import { ConvexHttpClient } from "convex/browser";
+import { api } from "convex/_generated/api";
+import { useConvex } from "convex/react";
 import Papa from "papaparse";
 import { useState } from "react";
 import type { FlightData } from "@/features/flights/schema";
@@ -190,6 +191,7 @@ interface IuseExtractPackage {
 }
 
 export const useExtractPackage = (): IuseExtractPackage => {
+	const convex = useConvex();
 	const [flight, setFlights] = useState<FlightData[]>([]);
 	const [fileName, setFileName] = useState<string | null>(null);
 	const [_packageData, _setPackageData] = useState<IPackageData[] | null>(null);
@@ -269,23 +271,18 @@ export const useExtractPackage = (): IuseExtractPackage => {
 		packages: IPackageData[],
 		year: string,
 	): Promise<IPackageData[]> => {
-		const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
-		if (!convexUrl || packages.length === 0) {
+		if (packages.length === 0) {
 			return packages;
 		}
 
 		try {
-			const client = new ConvexHttpClient(convexUrl);
-			const existing = (await client.query(
-				"packages:checkExistingPackagesForYear" as never,
-				{
-					year,
-					packages: packages.map((pkg) => ({
-						name: pkg.name,
-						season: pkg.season,
-					})),
-				} as never,
-			)) as Array<{ name: string; season?: string | null }>;
+			const existing = await convex.query(api.packages.checkExistingPackagesForYear, {
+				year,
+				packages: packages.map((pkg) => ({
+					name: pkg.name,
+					season: pkg.season,
+				})),
+			});
 
 			const existingKeys = new Set(
 				existing.map((pkg) => `${pkg.name}::${pkg.season || ""}`),

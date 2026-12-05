@@ -25,30 +25,36 @@ export function beginRevisionAttempt(
 ): RevisionAttempt {
   if (!actor) throw new Error("Your sign-in identity is unavailable. Your draft is retained.");
   const rooms = values.selected_rooms.map(({room_type, price, pax}) => ({room_type, price, pax}));
-  const selected: SaveCommand["selection"] = selection.mode === "retain"
-    ? { mode: "retain", rooms: rooms.map((room, index) => {
-      const saved = source?.selected_rooms[index];
-      if (!saved || saved.room_type !== room.room_type) throw new Error("Saved room identity is unavailable. Your draft is retained.");
-      return { source_item_id: saved.source_item_id, price: room.price, pax: room.pax };
-    }) }
-    : (() => {
-      if (!selection.catalog?.creation_context || String(selection.catalog._id) !== values.package_id) throw new Error("Review a package before saving. Your draft is retained.");
-      return { mode: "replace" as const, package_id: values.package_id as Id<"packages">,
-        flight_id: values.flight_id as Id<"package_flights">, reviewed_context: selection.catalog.creation_context, rooms };
-    })();
-  if (selection.mode === "retain" && (!source || rooms.length !== source.selected_rooms.length)) throw new Error("Saved room identity is unavailable. Your draft is retained.");
+  let replacementSelection: Extract<SaveCommand, { operation: "create" }>["selection"] | undefined;
+  if (selection.mode === "replace") {
+    if (!selection.catalog?.creation_context || String(selection.catalog._id) !== values.package_id) throw new Error("Review a package before saving. Your draft is retained.");
+    replacementSelection = { mode: "replace", package_id: values.package_id as Id<"packages">,
+      flight_id: values.flight_id as Id<"package_flights">, reviewed_context: selection.catalog.creation_context, rooms };
+  }
+  const replacementClient = {mode: "replace" as const, id: values.client_id as Id<"clients">};
   const fields = { request_key: requestKey, pic_name: values.pic_name ?? "", branch: values.branch ?? "", notes: values.notes ?? "",
-    client: source && values.client_id === source.client_id ? {mode: "retain" as const} : {mode: "replace" as const, id: values.client_id as Id<"clients">},
-    selection: selected, extras: {mode: "replace" as const,
+    extras: {mode: "replace" as const,
       addons: (values.adds_ons ?? []).map(({name, price, pax}) => ({name,price,pax})),
       discounts: (values.discounts ?? []).map(({name, price, pax}) => ({name,price,pax}))} };
   let command: SaveCommand;
   if (source) {
+    if (!replacementSelection && rooms.length !== source.selected_rooms.length) throw new Error("Saved room identity is unavailable. Your draft is retained.");
+    const selected: SaveCommand["selection"] = replacementSelection ?? {
+      mode: "retain", rooms: rooms.map((room, index) => {
+        const saved = source.selected_rooms[index];
+        if (!saved || saved.room_type !== room.room_type) throw new Error("Saved room identity is unavailable. Your draft is retained.");
+        return { source_item_id: saved.source_item_id, price: room.price, pax: room.pax };
+      }),
+    };
     const context = source.revision_context;
     if (!context.can_append || !context.family_id) throw new Error("Only the current quotation can be edited.");
     command = { operation: "append", family_id: context.family_id, source_revision_id: context.source_revision_id,
+      client: values.client_id === source.client_id ? {mode: "retain"} : replacementClient, selection: selected,
       expected_current_id: context.expected_current_id, expected_inquiry_cycle: context.inquiry?.cycle, ...fields };
-  } else command = {operation: "create", inquiry_destination: inquiryDestination, ...fields};
+  } else {
+    if (!replacementSelection) throw new Error("Saved room identity is unavailable. Your draft is retained.");
+    command = {operation: "create", inquiry_destination: inquiryDestination, client: replacementClient, selection: replacementSelection, ...fields};
+  }
   return Object.freeze({body: JSON.stringify({command, expected_actor: actor}), operation: command.operation});
 }
 

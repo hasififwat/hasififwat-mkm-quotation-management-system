@@ -5,9 +5,11 @@ description: Drive the MKM Quotation Next.js web app with the shared browser, ca
 
 # Verify the MKM app
 
-Read [the feature map](features/README.md), then the matching journey. Commands
-below run from the repository root. This is a real Next.js/Turbopack app backed
-by Convex; an HTTP 200 alone does not prove that it hydrated or authenticated.
+Run `node scripts/list-app-entry-points.mjs` from the repository root to find
+current routes and Convex operations, then read the matching
+[verification journey](features/README.md). Run the commands below from the
+same directory. Confirm hydration in the browser and complete authentication
+when the journey requires it.
 
 ## Launch
 
@@ -64,8 +66,8 @@ Use T3's shared browser: `preview_status` first, then `preview_open` with
 `reuseExistingTab: false`. Substitute the chosen port if launching another run.
 Keep the returned tab ID. Use `preview_snapshot` to discover ARIA refs and
 `preview_act` to click/type. Refresh refs after navigation or another snapshot.
-If no ARIA ref is available, use the verified label/ID selectors in the feature
-map. Use `preview_evaluate` to read resulting DOM, native input validity, and
+If no ARIA ref is available, use the verified label/ID selectors in the matching
+journey. Use `preview_evaluate` to read resulting DOM, native input validity, and
 storage; perform user actions through browser controls.
 
 The first runnable journey is [appearance](features/appearance.md). Toggle the
@@ -122,5 +124,3 @@ The executable [control.mjs](scripts/control.mjs) supports `start --port 3100`,
 `doctor RUN_DIR`, and `stop RUN_DIR`; those are its complete command surface.
 It requires macOS/Linux process-group signals and `ps`. It rejects occupied
 ports. All browser operations remain visible through the host browser tools.
-
-Keep the feature map current with `/maintain-verification-skill`.

@@ -98,6 +98,9 @@ export const backfill = internalMutation({
     if (args.restart && !run?.done) throw new Error("Only a completed scan can restart");
     if (args.expectedCursor !== cursor) throw new Error("Migration checkpoint conflict");
     if (!dryRun && run?.done && !args.restart) return { done: true, cursor, changed: 0, rows: [] };
+    if (args.restart && (await ctx.db.query("quotation_save_receipts").take(1)).length > 0) {
+      throw new Error("Legacy migration cannot restart after a quotation revision has been saved");
+    }
     const page = await ctx.db.query("quotations").paginate({ cursor, numItems });
     const rows = await Promise.all(page.page.map(row => classify(ctx, row)));
     if (!dryRun && rows.some(row => row.blockers.length)) throw new Error("Ambiguous or inconsistent quotation identity blocks this batch. Run inventory.");

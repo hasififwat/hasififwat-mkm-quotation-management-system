@@ -7,6 +7,7 @@ import ts from 'typescript';
 import {load, packages, quotations, flights, state, form, create, quotePayload, reviewedQuote, read} from './helpers/submission-fixtures.mjs';
 
 const parsers = load(path.resolve('src/features/packages/sync/parsers.ts'));
+const {countSyncPlanWrites} = load(path.resolve('src/features/packages/sync/types.ts'));
 const page = ts.createSourceFile('page.tsx',fs.readFileSync('src/app/(protected)/packages/sync/page.tsx','utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 let applySource;
 function visit(node) {
@@ -38,7 +39,7 @@ for(const reject of [false,true]) test(`edited flight ${reject?'rejection':'succ
   const f=await fixture(); const before=structuredClone(f.s.tables.quotations[0]); const original=structuredClone(f.s.tables.package_flights[0]);
   const plan=parsers.buildSyncPlan([], [await editedRow(f)], []);
   const calls=[];let result;
-  const context={plan,setResult:v=>result=v,setProgress:()=>{},airlineName:parsers.airlineName,
+  const context={plan,totalChanges:countSyncPlanWrites(plan),setResult:v=>result=v,setProgress:()=>{},airlineName:parsers.airlineName,
     syncErrorMessage:e=>String(e),
     async addFlight(args){calls.push('add');if(reject)throw new Error('Injected write rejection');return flights.addFlight._handler(f.s.ctx,args);},
     async deleteFlight(args){calls.push('delete');return flights.deleteFlight._handler(f.s.ctx,args);},

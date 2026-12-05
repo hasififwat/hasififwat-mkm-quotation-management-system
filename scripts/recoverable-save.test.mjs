@@ -15,7 +15,37 @@ export function builder(fetch, initialValues) {
   const react={createElement:(type,props,...children)=>({type,props:{...props,children}}),useRef: initial=>refs[cursor++]??(refs[cursor-1]={current:initial}),useState:initial=>{const i=stateCursor++; states[i]??=typeof initial==='function'?initial():initial;return [states[i],value=>{states[i]=value}];},useEffect:()=>{}};
   const exports={}; const router={push:()=>{},refresh:()=>{}};
   const methods={setValue:(key,value)=>{values[key]=value;},getValues:path=>path?path.split('.').reduce((v,k)=>v[k],values):values,trigger:async()=>true,setFocus:()=>{},handleSubmit:(fn,invalid)=>async()=>{const result=await resolver(values,{}, {criteriaMode:"firstError",shouldUseNativeValidation:false});return Object.keys(result.errors).length?invalid(result.errors):fn(result.values)}};
-  vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText,{exports,fetch,structuredClone,Blob,setTimeout,URL:{createObjectURL:blob=>{downloads.push(blob);return "blob:test"},revokeObjectURL(){}},document:{createElement:()=>({click(){}})},crypto:globalThis.crypto,console,require(id){if(id==='~/domain/package-edit-conflict')return load(require('node:path').resolve('src/domain/package-edit-conflict.ts'));if(id==='~/domain/package-reference-conflict')return referenceConflict;if(id.includes('RoomDetails'))return {__esModule:true,default:function RoomDetails(){}};if(id==='react')return react;if(id==='react-hook-form')return {useForm:()=>methods};if(id==='next/navigation')return {useRouter:()=>router};if(id==='@hookform/resolvers/zod')return {zodResolver:()=>{}};return new Proxy({},{get:(_,key)=>key});}});
+  const compiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true },
+  });
+  vm.runInNewContext(compiled.outputText, {
+    exports,
+    fetch,
+    structuredClone,
+    Blob,
+    setTimeout,
+    URL: {
+      createObjectURL(blob) {
+        downloads.push(blob);
+        return "blob:test";
+      },
+      revokeObjectURL() {},
+    },
+    document: { createElement: () => ({ click() {} }) },
+    crypto: globalThis.crypto,
+    console,
+    require(id) {
+      if (id === '~/domain/package-edit-conflict') return load(require('node:path').resolve('src/domain/package-edit-conflict.ts'));
+      if (id === '~/domain/package-reference-conflict') return referenceConflict;
+      if (id.includes('RoomDetails')) return { __esModule: true, default: function RoomDetails() {} };
+      if (id === 'react') return react;
+      if (id === 'react-dom') return { flushSync: callback => callback() };
+      if (id === 'react-hook-form') return { useForm: () => methods };
+      if (id === 'next/navigation') return { useRouter: () => router };
+      if (id === '@hookform/resolvers/zod') return { zodResolver: () => {} };
+      return new Proxy({}, { get: (_, key) => key });
+    },
+  });
   function render(props=values){cursor=0;stateCursor=0;return exports.default({initialData:props,allPackages:[]});}
   function find(node,predicate){if(!node||typeof node!=='object')return; if(predicate(node))return node;return (node.props?.children??[]).flat(Infinity).map(n=>find(n,predicate)).find(Boolean);}
   const submit=async()=>{await find(render(),n=>n.type?.name==='PackageStepNavigation').props.onStepChange('preview');return find(render(),n=>n.type==='form').props.onSubmit({preventDefault(){}});};

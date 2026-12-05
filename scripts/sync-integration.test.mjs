@@ -8,6 +8,7 @@ import {ConvexError} from 'convex/values';
 import {load, packages, flights, state, form, create, read, save, transform} from './helpers/submission-fixtures.mjs';
 
 const parsers=load(path.resolve('src/features/packages/sync/parsers.ts'));
+const {countSyncPlanWrites}=load(path.resolve('src/features/packages/sync/types.ts'));
 const {isPackageReferenceConflict}=load(path.resolve('src/domain/package-reference-conflict.ts'));
 const page=ts.createSourceFile('page.tsx',fs.readFileSync('src/app/(protected)/packages/sync/page.tsx','utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
 function pageFunction(name,context) {
@@ -32,7 +33,7 @@ test('stale package with pending flight actions stops before every flight operat
  const plan={errors:[],packagesToCreate:[],packagesToUpdate:[{db_id:id,db_name:'Fixture Package',expected_edit_token:baseline.editToken,row,transport:'CSV overwrite',hotels:[],rooms:[]}],packagesToPromote:[id],flightsToAdd:[{}],flightsToUpdate:[{}],flightsToRemove:[{}],flightsToPromote:['pending']};
  await s.ctx.db.patch(s.tables.package_rooms[0]._id,{price:4321});
  const before=structuredClone(s.tables);const calls=[];let result;
- const context={plan,setResult:v=>result=v,setProgress:()=>{},syncErrorMessage:e=>e.data?.message??String(e),syncPackage:args=>packages.syncPackageFromCsv._handler(s.ctx,args)};
+ const context={plan,totalChanges:countSyncPlanWrites(plan),setResult:v=>result=v,setProgress:()=>{},syncErrorMessage:e=>e.data?.message??String(e),syncPackage:args=>packages.syncPackageFromCsv._handler(s.ctx,args)};
  for(const name of ['promotePackageToSync','addFlight','updateFlight','deleteFlight','promoteToSync'])context[name]=()=>calls.push(name);
  await pageFunction('handleApply',context)();
  assert.deepEqual(calls,[]);assert.deepEqual(s.tables,before);
@@ -102,6 +103,7 @@ async function scheduleFixture() {
     }};
     await pageFunction('handleApply', {
       plan,
+      totalChanges: countSyncPlanWrites(plan),
       setResult: value => { result = value; },
       setProgress: () => {},
       syncErrorMessage: pageFunction('syncErrorMessage', {ConvexError, isPackageReferenceConflict}),

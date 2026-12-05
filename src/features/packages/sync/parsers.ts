@@ -1,4 +1,5 @@
 import { canonicalHotelType, mergeCsvHotels, normalizedMealsKey, type PackageHotelState } from "../../../domain/package-sync-hotels";
+import { canonicalRoomType } from "../../../domain/package-room-types";
 import { packageSyncKey } from "../../../domain/package-sync-intent";
 import type {
   FieldChange,
@@ -198,12 +199,6 @@ type ExistingPackage = {
   hotels?: DbHotel[];
   rooms?: SyncRoom[];
 };
-
-function canonicalRoomType(roomType: string): string {
-  const name = roomType.trim().toUpperCase();
-  const aliases: Record<string, string> = { QUAD: "QDP", TRIPLE: "TPL", DOUBLE: "DBL", SINGLE: "SGL" };
-  return aliases[name] ?? name;
-}
 
 function mergeRoomPrices(current: SyncRoom[], incoming: SyncRoom[]): SyncRoom[] {
   const incomingByType = new Map(incoming.map(room => [canonicalRoomType(room.room_type), room]));
