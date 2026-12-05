@@ -25,10 +25,10 @@ From the repository root, after its normal `pnpm install`:
 node scripts/check-quotation-integrity.mjs
 ```
 
-The executable helper prints a JSON summary with an evidence path. It creates a
-private temporary evidence directory by default; `--out /tmp/mkm-formal/result.json`
-chooses an explicit result path. No server, deployment, secrets, or network calls
-are needed. It uses the installed Node runtime, TypeScript **5.9.3**, and Convex
+The [checker](../../../scripts/check-quotation-integrity.mjs) prints a JSON
+summary with an evidence path. It creates a private temporary evidence directory
+by default. Pass `--out /tmp/mkm-formal/result.json` to choose a result path.
+No server, deployment, secrets, or network calls are needed. It uses the installed Node runtime, TypeScript **5.9.3**, and Convex
 **1.45.0**; setup was executed on Node **24.19.0**. It stops if either pinned
 package version changes, so recheck the adapter before updating those pins.
 
@@ -96,9 +96,9 @@ handlers require a session before database access and derive the audit actor
 with the auth SDK user ID helper. This establishes local handler behavior, not live endpoint
 reachability.
 
-Report issues using the repository's required issue table. Distinguish local
-handler reproduction from a live deployment test. Do not edit product code as
-part of maintaining this verification unless the user requests that fix.
+When reporting a failure, include the evidence path and indicate whether it
+occurred in the local checker or on a live deployment. Do not edit product code
+as part of maintaining this verification unless the user requests that fix.
 
 ## Prove the checker can fail
 
@@ -131,9 +131,8 @@ Extend the domain for new decisions or relationships. Rerun the checker and
 mutation tests, then update coverage to the inspected commit **and** working-tree
 digest. Move the sync record only after checking that correspondence.
 
-Use `/maintain-formal-verification-skill` after merges or changes that skipped
-this check. This is not a TLA+ model, so the TLA+-specific `/statechart` result
-workflow does not apply.
+Run `node scripts/check-quotation-integrity.mjs --self-test` after merging
+changes that skipped this check.
 
 ## Revision save extension
 
