@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { BellRing, CalendarDays, ChevronRight, Clock, Eye, MoreHorizontal, Pencil, Undo2, XCircle } from "lucide-react";
+import { BellRing, Calendar, CalendarDays, Check, Clock, Eye, FileText, Info, MoreHorizontal, Pencil, Undo2, XCircle } from "lucide-react";
 import { useMutation, useQueries, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
@@ -13,7 +13,7 @@ import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "~/components/ui/card";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
 import { Separator } from "~/components/ui/separator";
 import { Skeleton } from "~/components/ui/skeleton";
 import { inquiryClosureLabel, inquiryStatusLabel } from "~/features/quotation/inquiry-display";
@@ -130,7 +130,11 @@ function InquiryAction({ intent, onDismiss }: { intent: Intent; onDismiss: () =>
   </Dialog>;
 }
 
-function InquiryOptionActions({ option, onReview }: { option: Option; onReview: (command: Command) => void }) {
+function InquiryOptionActions({ option, canManage, onReview }: {
+  option: Option;
+  canManage: boolean;
+  onReview: (command: Command) => void;
+}) {
   const reviewAfterClose = useRef<(() => void) | null>(null);
 
   function select(type: "accept" | "close_option") {
@@ -142,7 +146,7 @@ function InquiryOptionActions({ option, onReview }: { option: Option; onReview: 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="ghost" size="icon-sm" aria-label={`Actions for ${option.reference}`}>
+        <Button type="button" variant="outline" size="icon-sm" aria-label={`Actions for ${option.reference}`}>
           <MoreHorizontal aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
@@ -151,8 +155,17 @@ function InquiryOptionActions({ option, onReview }: { option: Option; onReview: 
         reviewAfterClose.current = null;
         review?.();
       }}>
-        <DropdownMenuItem onSelect={() => select("accept")}>Review to accept</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => select("close_option")}>Close option</DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href={`/quotations/review/${option.revision_id}`}><Eye aria-hidden="true" />View quotation</Link>
+        </DropdownMenuItem>
+        {canManage && <>
+          <DropdownMenuItem asChild>
+            <Link href={`/quotations/edit/${option.revision_id}`}><Pencil aria-hidden="true" />Edit quotation</Link>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => select("accept")}><Check aria-hidden="true" />Review to accept</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => select("close_option")}><XCircle aria-hidden="true" />Close option</DropdownMenuItem>
+        </>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -191,65 +204,50 @@ function InquiryQuotationList({ options, actionsEnabled, onReview }: {
 }) {
   if (options.length === 0) return <p className="text-sm text-muted-foreground">No quotations in this Inquiry.</p>;
 
-  const hasManageableOptions = actionsEnabled && options.some(option => option.status === "active");
-
-  return <ul role="list" aria-label="Quotations" className="@container divide-y overflow-hidden rounded-lg border bg-card shadow-xs">
+  return <ul role="list" aria-label="Quotations" className="@container divide-y divide-border/50 overflow-hidden rounded-lg border border-border/50 bg-surface-raised/70">
     {options.map(option => {
       const canManage = actionsEnabled && option.status === "active";
       const closed = option.status === "closed";
       const closureLabel = closed ? inquiryClosureLabel[option.reason] : null;
 
       return <li key={option.family_id} className={cn(
-        "relative grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 px-3 gap-y-1 py-2 @min-[29rem]:grid-cols-[minmax(0,1fr)_auto_auto_auto] @min-[29rem]:items-center",
+        "relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-2 px-3.5 py-3.5 sm:px-4 @min-[23rem]:grid-cols-[auto_minmax(0,1fr)_auto_auto] @min-[23rem]:gap-x-3",
         option.status === "accepted" && "bg-primary/5 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-primary",
       )}>
-        <div className="col-start-1 row-start-1 min-w-0">
-          <p className={cn("font-medium wrap-anywhere", closed && "text-muted-foreground")}>
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/50 text-muted-foreground">
+          <FileText aria-hidden="true" className="size-4" />
+        </span>
+
+        <div className="col-span-2 min-w-0 space-y-1 @min-[23rem]:col-span-1">
+          <p className={cn("text-sm font-semibold wrap-anywhere", closed && "text-muted-foreground")}>
             {option.package_name || "Package unavailable"}
+          </p>
+          <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+            <Link href={`/quotations/review/${option.revision_id}`} aria-label={`Preview quotation ${option.reference}`}
+              className="rounded-sm font-mono font-semibold text-primary wrap-anywhere hover:underline">
+              {option.reference}
+            </Link>
+            {option.package_year && <><span aria-hidden="true">·</span><span>{option.package_year}</span></>}
+          </div>
+          <div className="flex items-start gap-1.5 text-xs text-muted-foreground tabular-nums">
+            <CalendarDays aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+            <TravelDates departure={option.departure_date} returnDate={option.return_date} />
+          </div>
+          {closureLabel && <p className="flex items-start gap-1.5 text-xs text-muted-foreground wrap-anywhere">
+            <Info aria-hidden="true" className="mt-px size-3.5 shrink-0" />
+            {closureLabel}
+          </p>}
+        </div>
+
+        <div className="col-start-2 flex min-w-0 flex-col items-end gap-1 text-right @min-[23rem]:col-start-3">
+          <StatusPill tone={optionTone[option.status]}>{inquiryStatusLabel[option.status]}</StatusPill>
+          <p className={cn("text-sm font-bold tabular-nums sm:text-base", closed && "text-muted-foreground")}>
+            {formatQuotationAmount(option.total_amount)}
           </p>
         </div>
 
-        <div className="col-span-2 col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground @min-[29rem]:col-span-1">
-          <Link href={`/quotations/review/${option.revision_id}`} title="Preview quotation"
-            className="rounded-sm font-mono font-semibold text-primary wrap-anywhere hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            {option.reference}
-          </Link>
-          {option.package_year && <span>{option.package_year}</span>}
-          <span className="inline-flex items-center gap-1 tabular-nums">
-            <CalendarDays aria-hidden="true" className="size-3.5 shrink-0" />
-            <TravelDates departure={option.departure_date} returnDate={option.return_date} />
-          </span>
-          {closureLabel && <span className="basis-full wrap-anywhere">{closureLabel}</span>}
-        </div>
-
-        <div className="col-start-1 row-start-3 min-w-0 self-center @min-[29rem]:col-start-2 @min-[29rem]:row-span-2 @min-[29rem]:row-start-1">
-          <StatusPill tone={optionTone[option.status]}>{inquiryStatusLabel[option.status]}</StatusPill>
-        </div>
-
-        <p className={cn(
-          "col-start-2 row-start-1 text-right font-semibold tabular-nums whitespace-nowrap @min-[29rem]:col-start-3 @min-[29rem]:row-span-2",
-          closed && "font-medium text-muted-foreground",
-        )}>
-          {formatQuotationAmount(option.total_amount)}
-        </p>
-
-        <div className={cn(
-          "col-start-2 row-start-3 flex items-center self-center justify-self-end @min-[29rem]:col-start-4 @min-[29rem]:row-span-2 @min-[29rem]:row-start-1",
-          hasManageableOptions ? "w-24" : "w-8",
-        )}>
-          <Button asChild variant="ghost" size="icon-sm">
-            <Link href={`/quotations/review/${option.revision_id}`} aria-label={`Preview quotation ${option.reference}`} title="Preview quotation">
-              <Eye aria-hidden="true" />
-            </Link>
-          </Button>
-          {canManage && <>
-            <Button asChild variant="ghost" size="icon-sm">
-              <Link href={`/quotations/edit/${option.revision_id}`} aria-label={`Edit current quotation ${option.reference}`} title="Edit current quotation">
-                <Pencil aria-hidden="true" />
-              </Link>
-            </Button>
-            <InquiryOptionActions option={option} onReview={command => onReview(option, command)} />
-          </>}
+        <div className="self-center justify-self-end">
+          <InquiryOptionActions option={option} canManage={canManage} onReview={command => onReview(option, command)} />
         </div>
       </li>;
     })}
@@ -343,6 +341,22 @@ export function ClientInquiryPreview({ clientId, children, recordInfoById }: {
   </div>;
 }
 
+const timelineDateFormatter = new Intl.DateTimeFormat("en-MY", {
+  dateStyle: "medium", timeZone: "Asia/Kuala_Lumpur",
+});
+const timelineTimeFormatter = new Intl.DateTimeFormat("en-MY", {
+  timeStyle: "short", timeZone: "Asia/Kuala_Lumpur",
+});
+
+function formatTimelineDateTime(value: string | null | undefined) {
+  if (!value || !Number.isFinite(Date.parse(value))) return { date: "Not recorded", time: null };
+  const date = new Date(value);
+  return {
+    date: timelineDateFormatter.format(date),
+    time: timelineTimeFormatter.format(date),
+  };
+}
+
 function inquiryTone(inquiry: Inquiry): Tone {
   return !inquiry.outcome ? "open" : inquiry.outcome.type === "accepted" ? "accepted" : "closed";
 }
@@ -362,10 +376,10 @@ function InquiryDetails({ inquiry, actionsEnabled, showSummary, onReview }: {
 }) {
   const outcome = inquiry.outcome;
   const tone = inquiryTone(inquiry);
-  return <section id={`inquiry-${inquiry.id}-details`} aria-labelledby={`inquiry-${inquiry.id}-quotations`} className="min-w-0 space-y-3">
-    <div className="flex flex-wrap items-start justify-between gap-2">
-      <div className="min-w-0">
-        <h3 id={`inquiry-${inquiry.id}-quotations`} className="text-base font-semibold sm:text-lg">
+  return <section id={`inquiry-${inquiry.id}-details`} aria-labelledby={`inquiry-${inquiry.id}-quotations`} className="min-w-0 space-y-4">
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0 space-y-0.5">
+        <h3 id={`inquiry-${inquiry.id}-quotations`} className="text-lg font-semibold tracking-tight">
           Quotations ({inquiry.options.length})
         </h3>
         {showSummary && <p className="text-sm text-muted-foreground">For inquiry on {revisionDate(inquiry.opened_at)}</p>}
@@ -374,13 +388,13 @@ function InquiryDetails({ inquiry, actionsEnabled, showSummary, onReview }: {
       {showSummary && <StatusPill tone={tone}>{inquiryStatus[tone]}</StatusPill>}
     </div>
     {actionsEnabled && (!outcome || (outcome.type === "accepted" && inquiry.can_undo)) &&
-      <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {!outcome ? <>
           <Button size="sm" variant="outline" onClick={() => onReview({ type: "follow_up" })}>
             <BellRing aria-hidden="true" />Record follow-up
           </Button>
           <Button size="sm" variant="outline" onClick={() => onReview({ type: "close" })}>
-            <XCircle aria-hidden="true" />Close Inquiry
+            <XCircle aria-hidden="true" />Close inquiry
           </Button>
         </> : <Button size="sm" variant="outline"
           onClick={() => onReview({ type: "undo_acceptance", expected_acceptance_id: outcome.event_id })}>
@@ -452,14 +466,14 @@ export default function InquiryComparison({ clientId }: { clientId: Id<"clients"
   /> : null;
 
   return <section ref={workspace} aria-labelledby="inquiry-timeline-heading"
-    className={cn("grid min-w-0 gap-4", splitPane && "grid-cols-[minmax(0,9fr)_minmax(0,11fr)]")}>
-    <Card className="min-w-0 gap-4 py-4">
-      <CardHeader className="gap-1 px-3 sm:px-4">
+    className={cn("grid min-w-0 gap-4", splitPane && "grid-cols-[minmax(0,2fr)_minmax(0,3fr)]")}>
+    <Card className="min-w-0 gap-4 py-4 sm:py-5">
+      <CardHeader className="gap-1 px-4 sm:px-5">
         <h2 id="inquiry-timeline-heading" className="text-lg font-semibold tracking-tight">Inquiry Timeline</h2>
         <CardDescription>A chronological record of inquiries and their quotations.</CardDescription>
       </CardHeader>
-      <CardContent className="px-3 sm:px-4">
-        <ol role="list" className="space-y-2 pl-4 sm:pl-5" aria-label="Inquiry history">
+      <CardContent className="flex flex-1 flex-col px-4 sm:px-5">
+        <ol role="list" aria-label="Inquiry history" className="relative flex-1 space-y-3 pl-5 before:absolute before:top-6 before:bottom-0 before:left-1 before:border-l before:border-border sm:pl-6">
           {data.inquiries.map(inquiry => {
             const isSelected = selected?.id === inquiry.id;
             const id = `inquiry-${inquiry.id}`;
@@ -469,52 +483,55 @@ export default function InquiryComparison({ clientId }: { clientId: Id<"clients"
             const winner = accepted && inquiry.options.find(option => option.revision_id === accepted.revision_id);
             const tone = inquiryTone(inquiry);
             const count = inquiry.options.length;
-            return <li key={inquiry.id} id={id} className="group relative scroll-mt-20">
-              <div aria-hidden="true" className="absolute -left-3 top-7 -bottom-2 border-l border-border group-last:hidden sm:-left-4" />
-              <div aria-hidden="true" className="absolute -left-3 top-0 h-7 border-l border-border group-first:hidden sm:-left-4" />
+            const opened = formatTimelineDateTime(inquiry.opened_at);
+            return <li key={inquiry.id} id={id} className="relative scroll-mt-20">
               <span aria-hidden="true" className={cn(
-                "absolute -left-3 top-7 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-card sm:-left-4",
+                "absolute -left-4 top-6 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-4 ring-card sm:-left-5",
                 timelineDot[tone],
               )} />
-              <div className={cn("rounded-lg border", isSelected ? "border-primary bg-primary/5" : "border-border")}>
-                <div className="relative grid min-h-14 grid-cols-2 items-center gap-x-2 px-2 py-1.5 sm:px-3">
+              <div className={cn("rounded-lg border transition-colors", isSelected
+                ? "border-primary/50 bg-surface-raised shadow-[var(--shadow-raised)]"
+                : "border-border/50 bg-surface-raised/60 hover:bg-surface-hover")}>
+                <div className="relative grid grid-cols-[minmax(0,1fr)_minmax(0,40%)] items-start gap-x-2.5 px-2.5 py-3 sm:px-3.5">
                   <button type="button"
                     aria-expanded={splitPane ? undefined : isSelected}
                     aria-pressed={splitPane ? isSelected : undefined}
                     aria-controls={isSelected ? `${id}-details` : undefined}
                     aria-describedby={`${id}-summary`}
-                    className="flex min-w-0 cursor-pointer items-center gap-1.5 text-left after:absolute after:inset-0 after:rounded-lg hover:after:bg-muted/20 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring sm:gap-2"
+                    className="flex min-w-0 cursor-pointer items-start gap-1.5 text-left after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring sm:gap-2"
                     onClick={() => setSelectedInquiryId(!splitPane && isSelected ? null : inquiry.id)}>
-                    <ChevronRight aria-hidden="true" className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none",
-                      !splitPane && isSelected && "rotate-90")} />
-                    <span className="min-w-0 space-y-0.5">
-                      <time dateTime={inquiry.opened_at} className="block text-xs leading-tight font-semibold">{revisionDate(inquiry.opened_at)}</time>
-                      <span className="block text-xs leading-tight text-muted-foreground">{count} {count === 1 ? "quotation" : "quotations"}</span>
+                    <Calendar aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 space-y-1">
+                      <time dateTime={inquiry.opened_at} className="block tabular-nums">
+                        <span className="block text-sm leading-tight font-semibold">{opened.date}</span>
+                        {opened.time && <span className="mt-0.5 block text-xs leading-tight text-muted-foreground">{opened.time}</span>}
+                      </time>
+                      <span className="block text-xs text-muted-foreground">{count} {count === 1 ? "quotation" : "quotations"}</span>
                     </span>
                   </button>
-                  <div id={`${id}-summary`} className="min-w-0 space-y-0.5">
+                  <div id={`${id}-summary`} className="flex min-w-0 flex-col items-end gap-1 text-right">
                     <StatusPill tone={tone}>{inquiryStatus[tone]}</StatusPill>
-                    {closedAt && <time dateTime={closedAt} className="block text-xs leading-tight text-muted-foreground">
+                    {closedAt && <time dateTime={closedAt} className="text-xs text-muted-foreground tabular-nums">
                       {revisionDate(closedAt)}
                     </time>}
-                    {!outcome && <p className="text-xs leading-tight text-muted-foreground">
+                    {!outcome && <p className="text-xs text-muted-foreground tabular-nums">
                       <Countdown key={`${inquiry.deadline}:${data.server_now}`} deadline={inquiry.deadline} serverNow={data.server_now} />
                     </p>}
                     {accepted && <Link href={`/quotations/review/${accepted.revision_id}`}
                       aria-label={winner ? `Accepted quotation ${winner.reference}` : "Accepted quotation"}
-                      className="relative z-1 block w-fit font-mono text-xs leading-tight text-primary wrap-anywhere hover:underline">
+                      className="relative z-1 rounded-sm font-mono text-xs font-semibold text-primary wrap-anywhere hover:underline">
                       {winner?.reference ?? "View accepted quotation"}
                     </Link>}
                   </div>
                 </div>
-                {!splitPane && isSelected && <div className="border-t px-2 py-3 sm:px-3">{details}</div>}
+                {!splitPane && isSelected && <div className="rounded-b-lg border-t border-border/50 bg-card px-2.5 py-4 sm:px-3.5">{details}</div>}
               </div>
             </li>;
           })}
         </ol>
       </CardContent>
     </Card>
-    {splitPane && <Card className="min-w-0 gap-0 p-4">{details}</Card>}
+    {splitPane && <Card className="min-w-0 gap-0 p-4 sm:p-5">{details}</Card>}
     {intent && <InquiryAction intent={intent} onDismiss={() => setIntent(null)} />}
   </section>;
 }
