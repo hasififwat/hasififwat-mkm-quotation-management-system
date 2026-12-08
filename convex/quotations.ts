@@ -4,6 +4,7 @@ import { readCurrentQuotations, quotationMatches, quotationReference, currentPag
 import { canonicalClientId } from "./lib/clientCanonical";
 import { currentOptionState } from "./lib/inquiryLifecycle";
 import { readSavedQuotation, revisionContext } from "./lib/savedQuotation";
+import { quotationActorName } from "./lib/actorName";
 import { saveCommand, saveRevision } from "./quotationRevisionSaves";
 import { assertLegacyWritesAllowed, assertMutableLegacyQuotation, reserveBaseReference } from "./lib/quotationFamilyIdentity";
 import { getAuthUserId } from "@convex-dev/auth/server";
@@ -941,7 +942,10 @@ export const getQuotationFullDetails = query({
 			]);
 
 		const saved_document = readSavedQuotation(quotation, items);
-		const revision_context = await revisionContext(ctx, quotation);
+		const [revision_context, saved_by_name] = await Promise.all([
+			revisionContext(ctx, quotation),
+			quotationActorName(ctx, saved_document.saved_by),
+		]);
 
 		const selectedPackage = packages.find(
 			(item) => String(item._id) === quotation.package_id,
@@ -1039,6 +1043,7 @@ export const getQuotationFullDetails = query({
 
 		return {
 			saved_document,
+			...(saved_by_name === null ? {} : { saved_by_name }),
 			revision_context,
 			id: String(quotation._id),
 			reference_number: saved_document.quotation_number,

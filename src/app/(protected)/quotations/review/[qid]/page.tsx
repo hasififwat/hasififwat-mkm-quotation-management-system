@@ -26,9 +26,14 @@ export default async function QuotationReviewPage({ params, searchParams }: Para
 		redirect("/quotations");
 	}
 
-	if (initialData.revision_context.family_id) {
-		const source = await client.query(api.quotationRevisionUi.source, {revision_id: qid as Id<"quotations">});
-		return <SavedRevisionReview details={initialData} source={source} saved={(await searchParams).saved === "1"} />;
+	const familyId = initialData.revision_context.family_id;
+	if (familyId) {
+		const [source, initialHistory, { saved }] = await Promise.all([
+			client.query(api.quotationRevisionUi.source, { revision_id: qid as Id<"quotations"> }),
+			client.query(api.quotationFamilies.history, { family_id: familyId }),
+			searchParams,
+		]);
+		return <SavedRevisionReview key={qid} details={initialData} source={source} initialHistory={initialHistory} saved={saved === "1"} />;
 	}
 
 	return <ReviewClient initialData={initialData} />;

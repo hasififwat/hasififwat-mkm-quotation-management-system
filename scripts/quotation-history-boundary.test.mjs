@@ -7,7 +7,9 @@ const revisions=load(path.resolve('convex/quotationRevisionSaves.ts'));
 const migration=load(path.resolve('convex/quotationFamilyMigration.ts'));
 const clients=load(path.resolve('convex/clients.ts'));
 const profiles=load(path.resolve('convex/profiles.ts'));
+const families=load(path.resolve('convex/quotationFamilies.ts'));
 const {canonicalClientId}=load(path.resolve('convex/lib/clientCanonical.ts'));
+const {savedByLabel}=load(path.resolve('src/features/quotation/revision-display.ts'));
 const plain=value=>JSON.parse(JSON.stringify(value));
 const detail=(s,id)=>quotations.getQuotationFullDetails._handler(s.ctx,{target_quotation_id:id});
 async function fixture(){
@@ -39,6 +41,37 @@ test('historical payload remains saved after all live business sources change',a
   assert.equal(old.id,one.id); assert.equal(old.revision_context.current_revision_id,two.id);
   assert.equal(old.revision_context.state,'historical');assert.equal(old.revision_context.can_append,false);
   assert.deepEqual(plain(old.saved_document),plain(before.saved_document));
+});
+test('review and history resolve the save actor while preserving its stored ID', async () => {
+  const {s, command} = await fixture();
+  const userId = 'abc123abc123abc123abc123abc123ab';
+  const email = 'revision.staff@example.test';
+  s.ctx.auth.getUserIdentity = async () => ({ subject: `${userId}|fixture-session` });
+  s.tables.users.push({ _id: userId });
+  s.tables.authAccounts.push(
+    { userId, provider: 'github', providerAccountId: 'unrelated' },
+    { userId, provider: 'password', providerAccountId: email },
+  );
+  s.tables.profiles.push({ email, full_name: 'Revision Staff' });
+  const saved = await revisions.save._handler(s.ctx, { command });
+  const readHistory = () => families.history._handler(s.ctx, { family_id: saved.family_id });
+  const result = await detail(s, saved.id);
+  const row = (await readHistory()).revisions.find(revision => revision._id === saved.id);
+  assert.equal(result.saved_document.saved_by, userId);
+  assert.equal(row.saved_by, userId);
+  assert.equal(result.saved_by_name, 'Revision Staff');
+  assert.equal(row.saved_by_name, 'Revision Staff');
+  assert.equal(savedByLabel(row.saved_by_name, row.saved_by, row.pic_name), 'Revision Staff');
+
+  s.tables.profiles.length = 0;
+  assert.equal((await detail(s, saved.id)).saved_by_name, email);
+  assert.equal((await readHistory()).revisions.find(revision => revision._id === saved.id).saved_by_name, email);
+
+  s.tables.authAccounts.length = 0;
+  const unresolved = await detail(s, saved.id);
+  assert.equal(savedByLabel(unresolved.saved_by_name, userId, unresolved.saved_document.pic_name), 'Fixture');
+  assert.equal(savedByLabel(unresolved.saved_by_name, userId, ''), 'Staff account');
+  assert.equal(savedByLabel(undefined, null, 'Fixture'), 'Not recorded');
 });
 test('legacy missing fields remain unknown rather than reconstructed from catalog',async()=>{
   const {s,zero}=await fixture(); const row=s.tables.quotations[0];

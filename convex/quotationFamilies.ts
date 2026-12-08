@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { query, mutation } from "./_generated/server";
 import { assertFamilyArchivable, familyInquiryContext } from "./lib/inquiryLifecycle";
+import { quotationActorName } from "./lib/actorName";
 
 export const history = query({
   args: { family_id: v.id("quotation_families") },
@@ -9,9 +10,22 @@ export const history = query({
     if (!await getAuthUserId(ctx)) throw new Error("Not authenticated");
     const family = await ctx.db.get(family_id);
     if (!family) throw new Error("Quotation family not found");
-    const revisions = await ctx.db.query("quotations").withIndex("by_family_revision", q => q.eq("family_id", family_id)).collect();
-    const inquiry = await familyInquiryContext(ctx, family);
-    return {family, revisions: revisions.sort((a,b) => a.revision - b.revision), ...(inquiry ? { inquiry } : {})};
+    const [revisions, inquiry] = await Promise.all([
+      ctx.db.query("quotations").withIndex("by_family_revision", q => q.eq("family_id", family_id)).collect(),
+      familyInquiryContext(ctx, family),
+    ]);
+    const actorIds = new Set(revisions.map(row => row.saved_by));
+    const actorNames = new Map(await Promise.all([...actorIds].map(async actor =>
+      [actor, await quotationActorName(ctx, actor)] as const,
+    )));
+    return {
+      family,
+      revisions: revisions.sort((a, b) => a.revision - b.revision).map(row => {
+        const saved_by_name = actorNames.get(row.saved_by);
+        return { ...row, ...(saved_by_name == null ? {} : { saved_by_name }) };
+      }),
+      ...(inquiry ? { inquiry } : {}),
+    };
   },
 });
 
