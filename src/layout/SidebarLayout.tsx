@@ -60,22 +60,21 @@ const menuItems = [
 
 const SidebarNavLink = ({
 	item,
+	current,
 }: {
-	item: {
-		title: string;
-		url: string;
-		icon: React.ComponentType<{ className?: string }>;
-	};
+	item: (typeof menuItems)[number];
+	current?: "page" | "location";
 }) => {
 	const { setOpenMobile, isMobile } = useSidebar();
 	return (
-		<SidebarMenuItem key={item.title}>
+		<SidebarMenuItem>
 			<SidebarMenuButton
 				asChild
-				className="h-9 gap-3 px-3 font-medium [&>svg]:text-muted-foreground hover:[&>svg]:text-sidebar-accent-foreground focus-visible:bg-sidebar-accent focus-visible:text-sidebar-accent-foreground focus-visible:[&>svg]:text-sidebar-accent-foreground"
+				isActive={current !== undefined}
+				className="h-9 gap-3 px-3 font-medium transition-colors [&>svg]:text-muted-foreground hover:[&>svg]:text-sidebar-accent-foreground focus-visible:bg-sidebar-accent focus-visible:text-sidebar-accent-foreground focus-visible:[&>svg]:text-sidebar-accent-foreground data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground data-[active=true]:shadow-xs data-[active=true]:[&>svg]:text-sidebar-accent-foreground"
 				onClick={() => isMobile && setOpenMobile(false)}
 			>
-				<Link href={item.url}>
+				<Link href={item.url} aria-current={current}>
 					<item.icon className="size-4" />
 					<span>{item.title}</span>
 				</Link>
@@ -98,6 +97,12 @@ export function SidebarLayout({
 	const { signOut } = useAuthActions();
 	const router = useRouter();
 	const pathname = usePathname();
+	let activeMenuUrl = "";
+	for (const { url } of menuItems) {
+		if (url.length > activeMenuUrl.length && (pathname === url || pathname.startsWith(`${url}/`))) {
+			activeMenuUrl = url;
+		}
+	}
 	const packageEditorTitle =
 		pathname === "/packages/create"
 			? "Create Package"
@@ -115,8 +120,8 @@ export function SidebarLayout({
 			className="print:block print:min-h-0 print:[&>[data-slot=sidebar]]:hidden"
 			style={{ "--sidebar-width": "15rem" } as CSSProperties}
 		>
-			<Sidebar variant="floating" className="pr-0 lg:p-4 lg:pr-0">
-				<SidebarHeader className="h-16 shrink-0 justify-center border-b border-sidebar-border px-4 py-0">
+			<Sidebar variant="inset" className="p-2.5 pr-0">
+				<SidebarHeader className="h-16 shrink-0 justify-center px-4 py-0">
 					<div className="flex items-center gap-3">
 						<div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
 							<Home className="size-4" />
@@ -135,16 +140,20 @@ export function SidebarLayout({
 						<SidebarGroupContent>
 							<SidebarMenu>
 								{menuItems.map((item) => (
-									<SidebarNavLink key={item.title} item={item} />
+									<SidebarNavLink
+										key={item.title}
+										item={item}
+										current={item.url === activeMenuUrl ? (pathname === item.url ? "page" : "location") : undefined}
+									/>
 								))}
 							</SidebarMenu>
 						</SidebarGroupContent>
 					</SidebarGroup>
 				</SidebarContent>
 
-				<SidebarFooter className="border-t border-sidebar-border p-3">
+				<SidebarFooter className="p-3">
 					<div className="flex flex-col gap-2">
-						<div className="flex items-start gap-3 rounded-lg bg-muted/60 px-3 py-2.5">
+						<div className="flex items-center gap-3 rounded-lg bg-surface px-3 py-2.5">
 							<div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-sidebar-accent text-sidebar-accent-foreground">
 								<span className="text-sm font-medium">
 									{profile?.full_name
@@ -163,10 +172,10 @@ export function SidebarLayout({
 						</div>
 
 						<Button
-							variant="outline"
+							variant="ghost"
 							size="sm"
 							onClick={handleSignOut}
-							className="w-full justify-start px-3"
+							className="w-full justify-start gap-3 px-3 hover:bg-surface-hover hover:text-sidebar-foreground has-[>svg]:px-3 dark:hover:bg-surface-hover"
 						>
 							<LogOut className="size-4 text-muted-foreground" />
 							Sign Out
@@ -174,8 +183,8 @@ export function SidebarLayout({
 					</div>
 				</SidebarFooter>
 			</Sidebar>
-			<SidebarInset className="min-w-0 overflow-clip md:m-2 md:rounded-lg md:bg-card md:shadow-sm md:ring-1 md:ring-border lg:m-4 print:m-0 print:overflow-visible print:rounded-none print:bg-background print:shadow-none print:ring-0">
-				<header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 sm:gap-4 sm:px-6 md:h-16 print:hidden">
+			<SidebarInset className="print:m-0 print:overflow-visible print:rounded-none print:bg-background print:shadow-none print:ring-0">
+				<header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b border-border/50 bg-surface/85 px-4 backdrop-blur-sm sm:gap-4 sm:px-6 md:h-16 print:hidden">
 					<SidebarTrigger className="size-10">
 						<Menu className="size-5" />
 					</SidebarTrigger>
