@@ -1,3 +1,4 @@
+import { quotationCents } from "../src/domain/quotation-pricing";
 import { enqueueRevisionPdf } from "./quotationPdfArtifacts";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError, v, type Infer } from "convex/values";
@@ -167,11 +168,8 @@ export async function saveRevision(ctx: MutationCtx, actor: string, command: Sav
     items.push(...command.extras.addons.map(value => line("addon", value.name, "", value)),
       ...command.extras.discounts.map(value => line("discount", value.name, "", value)));
   }
-  const totalCents = items.reduce((sum, item) => {
-    const cents = Math.round(item.unit_price * 100) * item.quantity;
-    if (!Number.isSafeInteger(cents) || !Number.isSafeInteger(sum + cents)) throw new Error("Quotation amount exceeds safe cents");
-    return sum + cents;
-  }, 0);
+  const totalCents = quotationCents(items);
+  if (totalCents === null) throw new Error("Quotation amount exceeds safe cents");
   const revision = source ? source.revision + 1 : 0;
   if (family) await assertRevisionVacant(ctx, family._id, revision);
   const hijri_year = family?.hijri_year ?? year;
