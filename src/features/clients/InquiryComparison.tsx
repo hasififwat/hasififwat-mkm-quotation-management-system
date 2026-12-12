@@ -14,6 +14,7 @@ import { Card, CardContent, CardDescription, CardHeader } from "~/components/ui/
 import { Checkbox } from "~/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
+import { ListStatus } from "~/components/ui/list-controls";
 import { Separator } from "~/components/ui/separator";
 import { Skeleton } from "~/components/ui/skeleton";
 import { inquiryClosureLabel, inquiryStatusLabel } from "~/features/quotation/inquiry-display";
@@ -92,7 +93,7 @@ function InquiryAction({ intent, onDismiss }: { intent: Intent; onDismiss: () =>
   }
 
   return <Dialog open onOpenChange={open => { if (!open && !pending) onDismiss(); }}>
-    <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-xl" showCloseButton={false}>
+    <DialogContent className="max-h-[85dvh] overflow-y-auto wrap-anywhere sm:max-w-xl" showCloseButton={false}>
       <DialogHeader>
         <DialogTitle>{copy.title}{intent.option ? ` ${intent.option.reference}` : ""}</DialogTitle>
         <DialogDescription>{copy.description}</DialogDescription>
@@ -214,11 +215,11 @@ function InquiryQuotationList({ options, actionsEnabled, onReview }: {
         "relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-2 px-3.5 py-3.5 sm:px-4 @min-[23rem]:grid-cols-[auto_minmax(0,1fr)_auto_auto] @min-[23rem]:gap-x-3",
         option.status === "accepted" && "bg-primary/5 before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-primary",
       )}>
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/50 text-muted-foreground">
+        <span className="hidden @min-[23rem]:flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/50 text-muted-foreground">
           <FileText aria-hidden="true" className="size-4" />
         </span>
 
-        <div className="col-span-2 min-w-0 space-y-1 @min-[23rem]:col-span-1">
+        <div className="col-span-3 min-w-0 space-y-1 @min-[23rem]:col-span-1">
           <p className={cn("text-sm font-semibold wrap-anywhere", closed && "text-muted-foreground")}>
             {option.package_name || "Package unavailable"}
           </p>
@@ -239,7 +240,7 @@ function InquiryQuotationList({ options, actionsEnabled, onReview }: {
           </p>}
         </div>
 
-        <div className="col-start-2 flex min-w-0 flex-col items-end gap-1 text-right @min-[23rem]:col-start-3">
+        <div className="col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-1 wrap-anywhere @min-[23rem]:col-span-1 @min-[23rem]:col-start-3 @min-[23rem]:flex-col @min-[23rem]:items-end">
           <StatusPill tone={optionTone[option.status]}>{inquiryStatusLabel[option.status]}</StatusPill>
           <p className={cn("text-sm font-bold tabular-nums sm:text-base", closed && "text-muted-foreground")}>
             {formatQuotationAmount(option.total_amount)}
@@ -453,7 +454,7 @@ export default function InquiryComparison({ clientId }: { clientId: Id<"clients"
     };
   }, [data]);
 
-  if (failed) return <p role="alert" className="text-sm text-muted-foreground">Unable to load Inquiries.</p>;
+  if (failed) return <ListStatus kind="error">Unable to load Inquiries.</ListStatus>;
   if (!data) return <p role="status" className="text-sm text-muted-foreground">Loading Inquiries…</p>;
   if (!hasInquiries) return null;
 
@@ -467,7 +468,7 @@ export default function InquiryComparison({ clientId }: { clientId: Id<"clients"
   /> : null;
 
   return <section ref={workspace} aria-labelledby="inquiry-timeline-heading"
-    className={cn("grid min-w-0 gap-4", splitPane && "grid-cols-[minmax(0,2fr)_minmax(0,3fr)]")}>
+    className={cn("grid min-w-0 gap-4 [&_:is(a,button)]:scroll-mt-24", splitPane && "grid-cols-[minmax(0,2fr)_minmax(0,3fr)]")}>
     <Card className="min-w-0 gap-4 py-4 sm:py-5">
       <CardHeader className="gap-1 px-4 sm:px-5">
         <h2 id="inquiry-timeline-heading" className="text-lg font-semibold tracking-tight">Inquiry Timeline</h2>
@@ -491,9 +492,9 @@ export default function InquiryComparison({ clientId }: { clientId: Id<"clients"
                 timelineDot[tone],
               )} />
               <div className={cn("rounded-lg border transition-colors", isSelected
-                ? "border-primary/50 bg-surface-raised shadow-[var(--shadow-raised)]"
+                ? "border-primary/50 bg-accent shadow-(--shadow-raised)"
                 : "border-border/50 bg-surface-raised/60 hover:bg-surface-hover")}>
-                <div className="relative grid grid-cols-[minmax(0,1fr)_minmax(0,40%)] items-start gap-x-2.5 px-2.5 py-3 sm:px-3.5">
+                <div className="relative grid grid-cols-[minmax(0,1fr)_minmax(6rem,40%)] items-start gap-x-2.5 px-2.5 py-3 sm:px-3.5">
                   <button type="button"
                     aria-expanded={splitPane ? undefined : isSelected}
                     aria-pressed={splitPane ? isSelected : undefined}
