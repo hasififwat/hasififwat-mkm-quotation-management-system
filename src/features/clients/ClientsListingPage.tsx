@@ -107,6 +107,15 @@ export default function ClientsListingPage({
 		return () => clearTimeout(timer);
 	}, [localSearch, searchTerm, queryString, router]);
 
+	useEffect(() => {
+		function restoreSearch() {
+			const value = new URLSearchParams(window.location.search).get("q") ?? "";
+			setSearchDraft({ searchTerm: value, value });
+		}
+		window.addEventListener("popstate", restoreSearch);
+		return () => window.removeEventListener("popstate", restoreSearch);
+	}, []);
+
 	function buildUrl(params: URLSearchParams) {
 		const qs = params.toString();
 		return `/clients${qs ? `?${qs}` : ""}`;
