@@ -1,0 +1,4 @@
+ts	phase	decision	why	evidence	result
+2026-12-12T09:28:52Z	Query	Derive Previous from ordered rows	Shared links have no list history	scripts/current-family-reads.test.mjs	Three-page round trips passed
+2026-12-12T09:32:00Z	Layout	Stack wide filters below 56rem	Search collapsed at intermediate widths	workflows.mjs	Search remained usable
+2026-12-12T09:33:25Z	Search	Read the live URL at dispatch	Agent selection raced a pending search	../L1/clients.mjs	Rapid typing and Back passed
