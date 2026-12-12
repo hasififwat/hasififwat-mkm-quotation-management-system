@@ -1,12 +1,14 @@
 "use client";
 
 import { api } from "convex/_generated/api";
-import { useQuery } from "convex/react";
+import { useQueries } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import Link from "next/link";
 import { TableSkeletonRows } from "~/components/loading/TableSkeletonRows";
 import { Badge } from "~/components/ui/badge";
-import { Card, CardContent, CardHeader } from "~/components/ui/card";
-import { SeasonBadge } from "~/components/ui/season-badge";
+import { Card } from "~/components/ui/card";
+import { ListPageLayout } from "~/components/ui/list-page-layout";
+import { ListStatus } from "~/components/ui/list-controls";
 import { Skeleton } from "~/components/ui/skeleton";
 import { QUOTATION_STATUSES } from "~/domain/quotation-status";
 import {
@@ -41,111 +43,119 @@ function StatusPill({ count, status }: { count: number; status: Status }) {
 	);
 }
 
-function PublishedBadge({ status }: { status: string }) {
-	const isPublished = status === "published";
+const queries = { usage: { query: api.packages.listWithQuotationCounts, args: {} } };
+type Usage = FunctionReturnType<typeof api.packages.listWithQuotationCounts>;
+
+export default function PackageStatsPage() {
+	const data: Usage | Error | undefined = useQueries(queries).usage;
+
 	return (
-		<Badge variant="outline" className="gap-1">
-			<span className={`h-1.5 w-1.5 rounded-full shrink-0 ${isPublished ? "bg-emerald-500" : "bg-red-500"}`} />
-			{isPublished ? "Published" : "Unpublished"}
-		</Badge>
+		<ListPageLayout
+			title="Package Usage"
+			description="Current counts include one quotation per active family. History includes earlier revisions and all quotations from archived families."
+		>
+			{data instanceof Error ? (
+				<ListStatus kind="error">Could not load package usage. Reload to try again.</ListStatus>
+			) : (
+				<UsageReport data={data} />
+			)}
+		</ListPageLayout>
 	);
 }
 
-export default function PackageStatsPage() {
-	const data = useQuery(api.packages.listWithQuotationCounts);
-
-	const total = data?.reduce((sum, p) => sum + p.total, 0);
-	const usedCount = data?.filter((p) => p.total > 0).length;
-	const publishedCount = data?.filter((p) => p.status === "published").length;
-
+function UsageReport({ data }: { data: Usage | undefined }) {
 	return (
-		<div className="workspace-page max-w-7xl space-y-4 md:space-y-6 animate-fadeIn">
-			<div>
-				<h2 className="wrap-anywhere text-xl font-bold tracking-tight md:text-2xl">Package Usage</h2>
-				<p className="text-muted-foreground text-xs md:text-sm">
-					How many quotations have been created per package.
-				</p>
+		<div className="@container space-y-4 md:space-y-6">
+			{!data && <ListStatus kind="loading">Loading package usage…</ListStatus>}
+			<div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
+				<SummaryCard label="Packages" value={data?.length} />
+				<SummaryCard label="Published" value={data?.filter(pkg => pkg.status === "published").length} />
+				<SummaryCard label="Current quotations" value={data?.reduce((sum, pkg) => sum + pkg.total, 0)} />
+				<SummaryCard label="Historical revisions" value={data?.reduce((sum, pkg) => sum + pkg.historical_total, 0)} />
 			</div>
-
-			<p role="status" className="sr-only">
-				{data === undefined ? "Loading package usage…" : ""}
-			</p>
-			<div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-				<SummaryCard label="Total Packages" value={data?.length} />
-				<SummaryCard label="Published" value={publishedCount} />
-				<SummaryCard label="Total Quotations" value={total} />
-				<SummaryCard label="With Quotations" value={usedCount} />
-			</div>
-
-			<Card className="overflow-hidden">
-				<CardHeader className="p-4 md:p-6 pb-3 border-b">
-					<p className="text-sm font-medium">
-						All packages — sorted by quotation count
-					</p>
-				</CardHeader>
-				<CardContent className="p-0">
-					<Table>
-						<TableHeader>
-							<TableRow>
-								<TableHead>Package</TableHead>
-								<TableHead>Year</TableHead>
-								<TableHead>Season</TableHead>
-								<TableHead>Published</TableHead>
-								<TableHead className="text-right">Total</TableHead>
-								<TableHead>By Status</TableHead>
-							</TableRow>
-						</TableHeader>
-						<TableBody aria-busy={data === undefined}>
-								{data === undefined ? <TableSkeletonRows columns={6} /> : null}
-								{data?.map((pkg) => (
-								<TableRow key={pkg.id}>
-									<TableCell className="font-medium max-w-48">
-										<Link
-											href={`/quotations?package_id=${pkg.id}`}
-											className="hover:underline hover:text-primary line-clamp-2"
-										>
-											{pkg.name}
-										</Link>
-									</TableCell>
-									<TableCell className="text-muted-foreground text-xs whitespace-nowrap">
-										{pkg.year}
-									</TableCell>
-									<TableCell>
-										<SeasonBadge season={pkg.season ?? undefined} />
-									</TableCell>
-									<TableCell>
-										<PublishedBadge status={pkg.status} />
-									</TableCell>
-									<TableCell className="text-right">
-										<span className={`font-semibold tabular-nums ${pkg.total === 0 ? "text-muted-foreground" : ""}`}>
-											{pkg.total}
-										</span>
-                                        <Link href={`/quotations?package_id=${pkg.id}&visibility=history`} className="block text-xs text-primary hover:underline">{pkg.historical_total} historical revisions</Link>
-									</TableCell>
-									<TableCell>
-										{pkg.total === 0 ? (
-											<span className="text-xs text-muted-foreground">No quotations yet</span>
-										) : (
-											<div className="flex flex-wrap gap-1">
-												{QUOTATION_STATUSES.map((s) => (
-													<StatusPill key={s} count={pkg.by_status[s]} status={s} />
-												))}
-											</div>
-										)}
-									</TableCell>
+			<Card className="gap-0 overflow-hidden py-0 [&_a]:scroll-mt-24">
+				{data?.length === 0 ? (
+					<div className="p-4 text-sm"><ListStatus kind="empty">No packages found.</ListStatus></div>
+				) : (
+					<>
+						<h3 className="border-b p-4 text-sm font-semibold">
+							{data ? `${data.filter(pkg => pkg.total > 0).length} of ${data.length} packages with current quotations` : "All packages"}
+						</h3>
+						<Table aria-label="Package usage" aria-busy={!data} className="block @2xl:table @2xl:table-fixed">
+							<TableHeader className="@max-2xl:sr-only">
+								<TableRow>
+									<TableHead scope="col" className="w-2/5 pl-4">Package</TableHead>
+									<TableHead scope="col" aria-sort="descending" className="w-1/6">Current</TableHead>
+									<TableHead scope="col" className="w-1/5">History</TableHead>
+									<TableHead scope="col">Current status</TableHead>
 								</TableRow>
-							))}
-						</TableBody>
-					</Table>
-				</CardContent>
+							</TableHeader>
+							<TableBody className="block @2xl:table-row-group">
+								{!data && <TableSkeletonRows columns={4} />}
+								{data?.map(pkg => <UsageRow key={pkg.id} pkg={pkg} />)}
+							</TableBody>
+						</Table>
+					</>
+				)}
 			</Card>
 		</div>
 	);
 }
 
+function UsageRow({ pkg }: { pkg: Usage[number] }) {
+	const current = `/quotations?package_id=${pkg.id}`;
+	return (
+		<TableRow className="grid grid-cols-2 gap-2 p-4 @2xl:table-row">
+			<th scope="row" className="col-span-2 text-left font-normal @2xl:p-4">
+				<Link href={current} className="block wrap-anywhere font-semibold text-primary hover:underline">
+					{pkg.name}
+				</Link>
+				<div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+					<span className="wrap-anywhere">Year {pkg.year}</span>
+					<span className="wrap-anywhere">{pkg.season?.trim() ? `Season ${pkg.season}` : "No season"}</span>
+					<Badge variant="outline">{pkg.status === "published" ? "Published" : "Unpublished"}</Badge>
+				</div>
+			</th>
+			<TableCell className="p-0 @2xl:p-2">
+				<span aria-hidden className="block text-xs text-muted-foreground @2xl:hidden">Current</span>
+				<Link href={current} aria-label={`${pkg.total} current quotations for ${pkg.name}`}
+					className="inline-flex min-h-8 min-w-8 items-center font-semibold text-primary tabular-nums hover:underline">
+					{pkg.total}
+				</Link>
+			</TableCell>
+			<TableCell className="p-0 whitespace-normal @2xl:p-2">
+				<span aria-hidden className="block text-xs text-muted-foreground @2xl:hidden">History</span>
+				<Link href={`${current}&visibility=history`} aria-label={`${pkg.historical_total} historical revisions for ${pkg.name}`}
+					className="inline-flex min-h-8 min-w-8 items-center font-semibold text-primary tabular-nums hover:underline">
+					{pkg.historical_total}
+				</Link>
+				{pkg.historical_total > 0 && (
+					<Link href={`${current}&visibility=archived`} className="block py-1 text-xs text-primary hover:underline">
+						View archived<span className="sr-only"> for {pkg.name}</span>
+					</Link>
+				)}
+			</TableCell>
+			<TableCell className="col-span-2 p-0 whitespace-normal @2xl:p-2">
+				<span aria-hidden className="mb-1 block text-xs text-muted-foreground @2xl:hidden">Current status</span>
+				{pkg.total === 0 ? (
+					<span className="text-xs text-muted-foreground">
+						{pkg.historical_total ? "No current quotations" : "No quotations yet"}
+					</span>
+				) : (
+					<div className="flex flex-wrap gap-1">
+						{QUOTATION_STATUSES.map(status => (
+							<StatusPill key={status} count={pkg.by_status[status]} status={status} />
+						))}
+					</div>
+				)}
+			</TableCell>
+		</TableRow>
+	);
+}
+
 function SummaryCard({ label, value }: { label: string; value: number | undefined }) {
 	return (
-		<Card className="p-4 space-y-1">
+		<Card className="gap-1 p-4">
 			<p className="text-xs text-muted-foreground">{label}</p>
 			{value === undefined ? (
 				<Skeleton aria-hidden="true" className="h-8 w-14" />
