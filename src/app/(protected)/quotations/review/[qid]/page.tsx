@@ -2,8 +2,8 @@ export const dynamic = "force-dynamic";
 
 import type { Id } from "convex/_generated/dataModel";
 import { api } from "convex/_generated/api";
+import { SavedQuotationUnavailable } from "~/features/quotation/components/SavedQuotationUnavailable";
 import { getServerConvexClient } from "~/lib/convex-server";
-import { redirect } from "next/navigation";
 
 import { SavedRevisionReview } from "~/features/quotation/components/SavedRevisionReview";
 import { ReviewClient } from "./review-client";
@@ -23,7 +23,7 @@ export default async function QuotationReviewPage({ params, searchParams }: Para
 	});
 
 	if (!initialData) {
-		redirect("/quotations");
+		return <SavedQuotationUnavailable />;
 	}
 
 	const familyId = initialData.revision_context.family_id;

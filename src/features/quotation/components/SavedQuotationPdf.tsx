@@ -2,7 +2,7 @@
 
 import { Download, ExternalLink, FileText, RotateCw } from "lucide-react";
 import { useState } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 
@@ -13,7 +13,7 @@ import { QuotationPdfSkeleton } from "./QuotationPdfSkeleton";
 
 export const issuedPdfSectionId = "issued-pdf";
 
-function quotationPdfUrl(revisionId: string) {
+export function quotationPdfUrl(revisionId: string) {
   return `/api/quotations/${encodeURIComponent(revisionId)}/pdf`;
 }
 
@@ -27,21 +27,21 @@ const pdfStatusMessage = {
 
 export function SavedQuotationPdf({
   revisionId,
-  pdfState,
   referenceNumber,
 }: {
-  revisionId: string;
-  pdfState: keyof typeof pdfStatusMessage;
-  referenceNumber?: string;
+  revisionId: Id<"quotations">;
+  referenceNumber: string;
 }) {
-  const revisionArgs = { revision_id: revisionId as Id<"quotations"> };
+  const revisionArgs = { revision_id: revisionId };
+  const status = useQuery(api.quotationPdfArtifacts.status, revisionArgs);
   const retry = useMutation(api.quotationPdfArtifacts.retry);
   const [retryState, setRetryState] = useState<"idle" | "pending" | "failed">("idle");
   const url = quotationPdfUrl(revisionId);
+  const pdfState = status?.kind;
+  const reconstructed = status && status.kind !== "missing_original" && status.provenance === "legacy_reconstruction";
+  const title = reconstructed ? "reconstructed PDF" : "issued PDF";
   const preparing = pdfState === "pending" || pdfState === "running";
-  const statusText = pdfState === "ready" && referenceNumber
-    ? `The preserved PDF for this revision (${referenceNumber}).`
-    : pdfStatusMessage[pdfState];
+  const statusText = !pdfState ? "Checking PDF status…" : pdfStatusMessage[pdfState];
 
   async function retryPdf() {
     setRetryState("pending");
@@ -62,22 +62,24 @@ export function SavedQuotationPdf({
               <FileText aria-hidden="true" className="size-4" />
             </span>
             <div className="min-w-0 space-y-0.5">
-              <h2 id="issued-pdf-title" className="font-semibold">Issued PDF</h2>
+              <h2 id="issued-pdf-title" className="font-semibold first-letter:uppercase">{title}</h2>
+              <p className="font-mono text-xs wrap-anywhere">{referenceNumber}</p>
+              {reconstructed && <p className="text-sm">This copy was created from legacy data. It is not the issued original.</p>}
               <p role={pdfState === "failed" ? "alert" : "status"} className="text-sm text-muted-foreground">
                 {statusText}
               </p>
             </div>
           </div>
           {pdfState === "ready" && (
-            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+            <div className="flex w-full flex-wrap gap-2 *:grow sm:w-auto sm:*:grow-0">
               <Button variant="outline" size="sm" asChild>
-                <a href={`${url}?download=1`} aria-label="Download issued PDF">
+                <a href={`${url}?download=1`} aria-label={`Download ${title}`}>
                   <Download aria-hidden="true" />
                   Download
                 </a>
               </Button>
               <Button variant="outline" size="sm" asChild>
-                <a href={url} target="_blank" rel="noopener noreferrer" aria-label="Open issued PDF in new tab">
+                <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${title} in new tab`}>
                   <ExternalLink aria-hidden="true" />
                   <span className="hidden sm:inline">Open in New Tab</span>
                   <span className="sm:hidden">Open</span>
@@ -100,7 +102,7 @@ export function SavedQuotationPdf({
         {pdfState === "ready" && (
           <CardContent className="hidden px-4 sm:px-5 md:block">
             <iframe
-              title="Preserved issued quotation PDF"
+              title={`${title} for ${referenceNumber}`}
               src={url}
               className="h-[680px] w-full rounded-lg border border-border/60 bg-background xl:h-[740px]"
             />

@@ -13,7 +13,7 @@ import { Skeleton } from "~/components/ui/skeleton";
 import { formatQuotationAmount, StatusPill } from "~/features/clients/ClientExpandedQuotations";
 import { cn } from "~/lib/utils";
 
-import { revisionDate, revisionReference, savedByLabel } from "../revision-display";
+import { revisionDate, revisionLabel, revisionReference, savedByLabel } from "../revision-display";
 import { SavedQuotationPdfAction } from "./SavedQuotationPdfAction";
 
 export type RevisionHistory = FunctionReturnType<typeof api.quotationFamilies.history>;
@@ -59,7 +59,7 @@ export function SavedRevisionHistory({
             Revision History
           </h2>
           <p className="text-sm text-muted-foreground">
-            Track changes and previous versions of this quotation.
+            Select a reference to review its saved items and PDF.
           </p>
         </div>
       </div>
@@ -93,10 +93,11 @@ export function SavedRevisionHistory({
         </p>
       )}
 
+      {revisions.length === 0 && <Card role="status" className="p-4 text-sm">No revisions recorded.</Card>}
       <ol role="list" className="@container">
         {orderedRevisions.map(row => {
           const current = row._id === family.current_revision_id;
-          const active = current && inquiry?.status === "active";
+          const active = current && !family.archived && inquiry?.status === "active";
           const reference = revisionReference(row);
           const reviewHref = `/quotations/review/${row._id}`;
           const showingRevision = row._id === revisionId;
@@ -129,7 +130,9 @@ export function SavedRevisionHistory({
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0 space-y-1">
+                    {showingRevision && <p className="text-xs font-medium text-muted-foreground">Selected in Overview</p>}
                     <Link
+                      aria-current={showingRevision ? "true" : undefined}
                       href={reviewHref}
                       onNavigate={viewRevision}
                       className="block rounded-sm font-mono text-base font-bold text-primary wrap-anywhere underline-offset-4 hover:underline sm:text-lg"
@@ -139,29 +142,28 @@ export function SavedRevisionHistory({
                     <p className="text-xs text-muted-foreground">
                       Revision issued (Kuala Lumpur)
                     </p>
-                    <p className="inline-flex items-center gap-1.5 text-sm font-medium tabular-nums">
+                    <p className="inline-flex items-center gap-1.5 text-sm wrap-anywhere font-medium tabular-nums">
                       <Calendar aria-hidden="true" className="size-3.5 text-muted-foreground" />
                       {revisionDate(row.issue_date)}
                     </p>
                   </div>
 
-                  {active ? (
-                    <StatusPill tone="open">Active</StatusPill>
-                  ) : (
-                    <StatusPill tone={current ? "accepted" : "closed"}>
-                      {current ? "Current" : "Historical"}
+                  <div className="flex flex-wrap gap-2">
+                    <StatusPill tone={current && !family.archived ? "accepted" : "closed"}>
+                      {revisionLabel(current, family.archived)}
                     </StatusPill>
-                  )}
+                    {active && <StatusPill tone="open">Active</StatusPill>}
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/50 bg-surface-raised px-3.5 py-3 sm:px-4">
                   <div className="min-w-0">
                     <p className="text-xs text-muted-foreground">Amount</p>
-                    <p className="mt-0.5 text-lg font-bold tracking-tight whitespace-nowrap tabular-nums sm:text-xl">
+                    <p className="mt-0.5 text-lg font-bold tracking-tight wrap-anywhere tabular-nums sm:text-xl">
                       {formatQuotationAmount(row.total_amount)}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button variant="outline" size="sm" asChild>
                       <Link href={reviewHref} onNavigate={viewRevision} aria-label={`View saved revision ${reference}`}>
                         <Eye aria-hidden="true" />
@@ -178,35 +180,35 @@ export function SavedRevisionHistory({
                 </div>
 
                 <dl className="grid gap-y-2.5 text-sm @min-[38rem]:grid-cols-2 @min-[38rem]:gap-x-6">
-                  <div className="flex items-center justify-between gap-3 border-b border-border/40 pb-2 @min-[38rem]:border-b-0 @min-[38rem]:pb-0">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border/40 pb-2 @min-[38rem]:border-b-0 @min-[38rem]:pb-0">
                     <dt className="inline-flex items-center gap-2 text-muted-foreground">
                       <FileText aria-hidden="true" className="size-3.5 shrink-0" />
                       Saved status
                     </dt>
                     <dd className="font-medium capitalize">{row.status}</dd>
                   </div>
-                  <div className="flex items-center justify-between gap-3 border-b border-border/40 pb-2 @min-[38rem]:border-b-0 @min-[38rem]:pb-0">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border/40 pb-2 @min-[38rem]:border-b-0 @min-[38rem]:pb-0">
                     <dt className="inline-flex items-center gap-2 text-muted-foreground">
                       <User aria-hidden="true" className="size-3.5 shrink-0" />
                       Saved by
                     </dt>
-                    <dd className="text-right font-medium wrap-anywhere">
+                    <dd className="min-w-0 ml-auto text-right font-medium wrap-anywhere">
                       {savedByLabel(row.saved_by_name, row.saved_by, row.pic_name)}
                     </dd>
                   </div>
-                  <div className="flex items-center justify-between gap-3 border-b border-border/40 pb-2 @min-[38rem]:border-b-0 @min-[38rem]:pb-0">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border/40 pb-2 @min-[38rem]:border-b-0 @min-[38rem]:pb-0">
                     <dt className="inline-flex items-center gap-2 text-muted-foreground">
                       <Clock aria-hidden="true" className="size-3.5 shrink-0" />
                       Saved at
                     </dt>
-                    <dd className="text-right font-medium tabular-nums">{revisionDate(row.created_at)}</dd>
+                    <dd className="min-w-0 ml-auto text-right font-medium tabular-nums">{revisionDate(row.created_at)}</dd>
                   </div>
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                     <dt className="inline-flex items-center gap-2 text-muted-foreground">
                       <Link2 aria-hidden="true" className="size-3.5 shrink-0" />
                       Source revision
                     </dt>
-                    <dd className="text-right font-medium wrap-anywhere">
+                    <dd className="min-w-0 ml-auto text-right font-medium wrap-anywhere">
                       {row.previous_revision_id && previousReference ? (
                         <Link
                           href={`/quotations/review/${row.previous_revision_id}`}

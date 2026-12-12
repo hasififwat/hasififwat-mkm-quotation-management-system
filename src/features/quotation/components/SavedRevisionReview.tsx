@@ -3,7 +3,7 @@
 import Link from "next/link";
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, Building2, Calendar, CalendarDays, CheckCircle2,
-  ChevronDown, Clock, ContactRound, FileText, History, Layers, Link2, Minus, Pencil, TrendingDown, TrendingUp,
+  ChevronDown, Clock, ContactRound, FileText, History, Layers, Link2, Minus, Pencil, Plane, TrendingDown, TrendingUp,
   UserRound,
 } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -20,7 +20,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/component
 import { formatQuotationAmount, optionTone, StatusPill } from "~/features/clients/ClientExpandedQuotations";
 
 import { inquiryClosureLabel, inquiryStatusLabel } from "../inquiry-display";
-import { revisionDate, savedByLabel } from "../revision-display";
+import { revisionDate, revisionLabel, savedByLabel } from "../revision-display";
 import { issuedPdfSectionId, SavedQuotationPdf } from "./SavedQuotationPdf";
 import { SavedRevisionHistory, type RevisionHistory } from "./SavedRevisionHistory";
 
@@ -49,22 +49,22 @@ function QuotationTravelDates({ flight }: { flight: QuotationFullDetails["saved_
   if (!returnDate) return <>Departure {travelDate(departure)}</>;
 
   return (
-    <span className="inline-flex flex-wrap gap-x-1">
-      <span className="whitespace-nowrap">{travelDate(departure)}</span>
+    <span className="inline-flex min-w-0 flex-wrap gap-x-1">
+      <span className="min-w-0 wrap-anywhere">{travelDate(departure)}</span>
       <span aria-hidden="true">→</span>
       <span className="sr-only">to</span>
-      <span className="whitespace-nowrap">{travelDate(returnDate)}</span>
+      <span className="min-w-0 wrap-anywhere">{travelDate(returnDate)}</span>
     </span>
   );
 }
 
-export function QuotationRevisionHeader({ details }: { details: QuotationFullDetails }) {
+export function QuotationRevisionHeader({ details, archived = false }: { details: QuotationFullDetails; archived?: boolean }) {
   const { revision_context: context, saved_document: doc } = details;
   const inquiry = context.inquiry;
 
   return (
     <header className="min-w-0 space-y-4">
-      <nav aria-label="Breadcrumb" className="text-sm text-muted-foreground">
+      <nav aria-label="Quotation breadcrumb" className="text-sm text-muted-foreground">
         <ol role="list" className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <li>
             <Link href="/quotations" className="inline-flex items-center gap-2 rounded-sm hover:text-foreground">
@@ -83,11 +83,14 @@ export function QuotationRevisionHeader({ details }: { details: QuotationFullDet
             <FileText aria-hidden="true" className="size-5" />
           </span>
           <div className="min-w-0 space-y-1">
-            {!context.is_current && (
-              <p className="text-xs font-medium text-muted-foreground">Historical Revision</p>
-            )}
+            <p className="text-sm font-medium wrap-anywhere">
+              <span className="text-muted-foreground">
+                {context.state === "legacy" ? "Legacy" : revisionLabel(context.is_current, archived)} revision
+              </span>
+              {" · "}{doc.client_name || "Client not recorded"}
+            </p>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <h1 className="min-w-0 font-mono text-2xl font-bold tracking-tight wrap-anywhere sm:text-3xl">
+              <h1 className="min-w-0 font-mono text-xl font-bold tracking-tight wrap-anywhere md:text-2xl">
                 {details.reference_number}
               </h1>
               {context.is_current && inquiry ? (
@@ -106,9 +109,9 @@ export function QuotationRevisionHeader({ details }: { details: QuotationFullDet
           </div>
         </div>
 
-        <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+        <div className="flex w-full flex-wrap gap-2 *:grow sm:w-auto sm:*:grow-0">
           {inquiry && (
-            <Button variant="outline" asChild className={context.is_current && !context.can_append ? "col-span-2 sm:col-span-1" : undefined}>
+            <Button variant="outline" asChild>
               <Link href={`/clients/${inquiry.client_id}#inquiry-${inquiry.inquiry_id}`}>
                 <ArrowUpRight aria-hidden="true" />
                 View Inquiry
@@ -116,14 +119,14 @@ export function QuotationRevisionHeader({ details }: { details: QuotationFullDet
             </Button>
           )}
           {!context.is_current ? (
-            <Button asChild className={!inquiry ? "col-span-2 sm:col-span-1" : undefined}>
+            <Button asChild>
               <Link href={`/quotations/review/${context.current_revision_id}`}>
                 <ArrowRight aria-hidden="true" />
-                View current revision
+                {archived ? "View latest revision" : "View current revision"}
               </Link>
             </Button>
           ) : context.can_append && (
-            <Button asChild className={!inquiry ? "col-span-2 sm:col-span-1" : undefined}>
+            <Button asChild>
               <Link href={`/quotations/edit/${details.id}`}>
                 <Pencil aria-hidden="true" />
                 Edit Revision
@@ -198,7 +201,7 @@ export function SavedRevisionReview({
     >
       <article className="workspace-page max-w-7xl space-y-6">
         <div className="space-y-4">
-          <QuotationRevisionHeader details={details} />
+          <QuotationRevisionHeader details={details} archived={history?.family.archived} />
           <Tabs.List aria-label="Quotation review" className="flex flex-wrap gap-x-1 gap-y-1 border-b border-border/50 sm:gap-x-2">
             <Tabs.Trigger value="overview" ref={overviewTab} className={tabClassName}>Overview</Tabs.Trigger>
             <Tabs.Trigger value="history" className={tabClassName}>Revision History</Tabs.Trigger>
@@ -207,7 +210,7 @@ export function SavedRevisionReview({
         {(saved || !context.is_current || readOnlyNotice) && (
           <div className="space-y-2">
             {saved && <QuotationRevisionNotice saved>Revision {details.reference_number} saved. PDF preparation has its own status in Overview.</QuotationRevisionNotice>}
-            {!context.is_current && <QuotationRevisionNotice>This is an exact saved revision. A newer revision exists. This view is read-only.</QuotationRevisionNotice>}
+            {!context.is_current && <QuotationRevisionNotice>A newer revision exists. This saved revision is read-only.</QuotationRevisionNotice>}
             {readOnlyNotice && <QuotationRevisionNotice>{readOnlyNotice}</QuotationRevisionNotice>}
           </div>
         )}
@@ -234,9 +237,6 @@ function SavedRevisionOverview({ details, source, history }: {
   history?: RevisionHistory;
 }) {
   const { revision_context: context, saved_document: doc, items } = details;
-  const pdfStatus = useQuery(api.quotationPdfArtifacts.status, { revision_id: context.source_revision_id });
-  const pdfState = pdfStatus?.kind ?? "pending";
-  const pdfReady = pdfState === "ready";
   const inquiry = context.inquiry;
   const selectedRooms = items.selected_rooms;
   const firstRoomType = selectedRooms[0]?.room_type;
@@ -291,6 +291,7 @@ function SavedRevisionOverview({ details, source, history }: {
         </>
       ),
     },
+    { icon: Plane, label: "Flight", value: flight?.flight || "Not recorded" },
     { icon: ContactRound, label: "Person in Charge (PIC)", value: doc.pic_name || "Not recorded" },
     { icon: Building2, label: "Branch", value: doc.branch || "Not recorded" },
   ];
@@ -314,7 +315,7 @@ function SavedRevisionOverview({ details, source, history }: {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <h2 className="text-xs font-medium text-muted-foreground">Quotation Total</h2>
-          <p className="text-2xl font-bold tracking-tight tabular-nums sm:text-3xl">{total}</p>
+          <p className="text-2xl font-bold tracking-tight wrap-anywhere tabular-nums sm:text-3xl">{total}</p>
         </div>
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
           <TrendIcon aria-hidden="true" className="size-4" />
@@ -346,13 +347,13 @@ function SavedRevisionOverview({ details, source, history }: {
   );
 
   return (
-    <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_22rem]">
+    <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_21rem] xl:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="lg:hidden">{totalCard}</div>
 
       <div className="min-w-0 space-y-6 lg:col-start-1 lg:row-start-1">
-        <SavedQuotationPdf revisionId={details.id} pdfState={pdfState} referenceNumber={details.reference_number} />
+        <SavedQuotationPdf revisionId={context.source_revision_id} referenceNumber={details.reference_number} />
 
-        <section aria-labelledby="saved-quotation-items" className={pdfReady ? "md:hidden" : undefined}>
+        <section aria-labelledby="saved-quotation-items">
           <Card className="gap-4 py-4 sm:py-5">
             <CardHeader className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-5">
               <h2 id="saved-quotation-items" className="font-semibold">Saved Quotation Items</h2>
@@ -365,14 +366,14 @@ function SavedRevisionOverview({ details, source, history }: {
                 <ul role="list" className="divide-y divide-border/50 rounded-lg border border-border/50 bg-surface-raised/70">
                   {rows.map(row => (
                     <li key={row.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 px-3 py-3 text-sm sm:px-4">
-                      <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="min-w-0 flex-[1_1_9rem] space-y-0.5">
                         <p className="font-medium wrap-anywhere">{row.name || "Not recorded"}</p>
                         <p className="text-xs text-muted-foreground">
                           {row.kind} <span aria-hidden="true">·</span>{" "}
                           <span className="inline-block tabular-nums">{formatQuotationAmount(row.price)} × {row.pax}</span>
                         </p>
                       </div>
-                      <span className="ml-auto text-right font-semibold whitespace-nowrap tabular-nums">
+                      <span className="ml-auto text-right font-semibold wrap-anywhere tabular-nums">
                         {formatQuotationAmount(row.subtotal)}
                       </span>
                     </li>
@@ -395,16 +396,10 @@ function SavedRevisionOverview({ details, source, history }: {
       <aside aria-label="Quotation summary" className="min-w-0 space-y-4 lg:col-start-2 lg:row-start-1">
         <div className="hidden lg:block">{totalCard}</div>
 
-        {pdfReady && details.notes.trim() && (
-          <Card className="hidden gap-2 px-4 py-4 sm:px-5 md:flex">
-            <h2 className="font-semibold">Notes</h2>
-            <p className="text-sm whitespace-pre-wrap text-muted-foreground wrap-anywhere">{details.notes}</p>
-          </Card>
-        )}
-
         <Card className="gap-2 py-4">
           <CardHeader className="px-4 sm:px-5">
             <h2 className="font-semibold">Quotation Details</h2>
+            <p className="text-xs text-muted-foreground">Values saved with this revision</p>
           </CardHeader>
           <CardContent className="px-4 sm:px-5">
             <dl className="divide-y divide-border/50 text-sm">

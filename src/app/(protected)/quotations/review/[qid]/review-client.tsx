@@ -58,8 +58,12 @@ export function ReviewClient({
 	return (
 		<div
 			ref={containerRef}
-			className="col-span-full flex flex-col items-center bg-gray-100/50 overflow-hidden min-h-screen relative"
+			className="col-span-full flex flex-col items-center bg-surface overflow-hidden min-h-screen relative"
 		>
+			<header className="w-full border-b bg-card px-4 py-3">
+				<h1 className="text-xl font-bold tracking-tight wrap-anywhere">Legacy quotation {initialData.reference_number}</h1>
+				<p className="text-sm text-muted-foreground">This preview uses saved data. It is not an issued original.</p>
+			</header>
 			{staleFields.length > 0 && (
 				<div className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 sm:px-6">
 					<div className="flex min-w-0 flex-[1_1_16rem] items-start gap-3">
