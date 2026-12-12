@@ -1,0 +1,152 @@
+--- check.mjs
++++ review.mjs
+@@ -138,6 +138,95 @@
+       await page.locator("#discount-name-0").fill("Group");
+       await page.locator("#discount-price-0").fill("5.19");
+       await page.locator("#discount-pax-0").fill("2");
++    }
++    const reviewNow = button("Review now");
++    const newQuote = button("Save new quotation");
++    let writes = 0;
++    page.on("request", request => {
++      if (request.method() === "POST" && /\/api\/quotations\/(create|update)$/.test(request.url())) writes++;
++    });
++    async function reviewDraft() {
++      await reviewNow.press("Enter");
++      await focused(page.getByRole("heading", {name: "Review", exact: true}));
++    }
++    if (output === "check") {
++      await page.setViewportSize({width: 320, height: 640});
++      await page.goto("/quotations/create");
++      await reviewNow.press("Space");
++      await focused(page.locator("#client_id"));
++      await create();
++      await reviewNow.click();
++      await focused(page.locator("#package_id"));
++      await choose("Safa Family");
++      await reviewNow.click();
++      await focused(flight);
++      await flight.press("Space");
++      await page.getByRole("option").first().press("Enter");
++      await reviewNow.click();
++      await focused(room);
++      await room.click();
++      await reviewDraft();
++      await page.getByText("No add-ons or discounts.").waitFor();
++      await newQuote.waitFor();
++      for (const target of [button("Edit Client details"), button("Edit Package and rooms"), button("Edit Extras"), button("Previous"), page.getByRole("link", {name: "Cancel"}), newQuote]) {
++        await page.keyboard.press(engine === webkit ? "Alt+Tab" : "Tab");
++        await focused(target);
++        assert(await target.evaluate(el => {
++          const rect = el.getBoundingClientRect();
++          return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
++        }), "Review actions must remain visible above the sticky total");
++      }
++      await audit("#quotation-form");
++      await button("Edit Package and rooms").press("Space");
++      await focused(page.getByRole("heading", {name: "Package Selection"}));
++      await pax.fill("3");
++      await page.locator("#room-Double").click();
++      await page.locator("#pax-Double").fill("2");
++      await extras();
++      const values = await draft();
++      await reviewDraft();
++      const form = page.locator("#quotation-form");
++      for (const text of ["B5 sample", "Safa Family", "Quad", "Double", "Transfer", "Group", "888.29", "12.35", "-RM"]) {
++        assert((await form.innerText()).includes(text), text);
++      }
++      await total("RM 5,403.25");
++      await audit("#quotation-form");
++      for (const [section, heading] of [
++        ["Client details", "Client Details"], ["Package and rooms", "Package Selection"], ["Extras", "Add-ons & Discounts"],
++      ]) {
++        await button("Edit " + section).press("Enter");
++        await focused(page.getByRole("heading", {name: heading, exact: true}));
++        assert.deepEqual(await draft(), values);
++        await reviewDraft();
++      }
++      await page.getByRole("link", {name: "Cancel"}).click();
++      await page.waitForURL("**/quotations");
++      await page.goto("/quotations/edit/" + fixture.quotationId);
++      await reviewDraft();
++      assert.match(await form.innerText(), /01\/01\/2027/);
++      await button("Edit Package and rooms").click();
++      for (const [id, bad] of [["saved-pax-0", "1.5"], ["saved-price-0", ""], ["addon-price-0", "-1"], ["discount-name-0", "   "]]) {
++        const input = page.locator("#" + id);
++        if (!await input.isVisible()) await button("Next").click();
++        const original = await input.inputValue();
++        await input.fill(bad);
++        for (const action of [reviewNow, save]) {
++          await button("1. Client Details").click();
++          await action.press("Enter");
++          await focused(input);
++          assert.equal(await input.inputValue(), bad);
++          assert(await input.evaluate(el => {
++            const rect = el.getBoundingClientRect();
++            return el === document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
++          }));
++        }
++        await input.fill(original);
++      }
++      await reviewDraft();
++      await page.getByRole("link", {name: "Cancel"}).click();
++      await page.waitForURL("**/review/*");
++      assert.equal(writes, 0);
++      console.log("Review, section returns, invalid fields, retained entries and no writes passed");
+     }
+     if (output === "check") {
+       await page.setViewportSize({ width: 320, height: 640 });
+@@ -262,8 +351,15 @@
+       }
+       async function verify(note, name, amount) {
+         await total("RM " + amount);
+-        await save.press("Enter");
++        await reviewDraft();
++        const action = note === "B5 sample" ? newQuote : save;
++        const before = writes;
++        await action.evaluate(el => {
++          el.click();
++          el.form.requestSubmit();
++        });
+         await page.waitForURL("**/review/*?saved=1");
++        assert.equal(writes, before + 1);
+         const url = new URL(page.url());
+         url.search = "";
+         await observer.goto(url.href);
+@@ -322,6 +418,7 @@
+       );
+       await page.goto("/quotations/edit/" + first);
+       await page.locator("#notes").fill("B5 replacement");
++      assert(await page.locator("#client_id").evaluate(el => el.readOnly));
+       await button("Next").click();
+       await page.setViewportSize({ width: 320, height: 640 });
+       const rate = page.locator("#saved-price-0");
+@@ -360,14 +457,15 @@
+         "confirmed create and replacement persisted, prior PDF bytes unchanged",
+       );
+     }
+-    if (output === "before" || output === "after") {
++    if (output === "after") {
+       await mkdir(output, { recursive: true });
+       await create();
+       await choose("Safa Family");
+       await allocate();
+       await extras();
+       if (output === "after") await total("RM 5,403.25");
+-      const state = "mixed";
++      await reviewDraft();
++      const state = "review";
+       for (const theme of ["light", "dark"]) {
+         if (
+           (await page.locator("html.dark").count()) !== Number(theme === "dark")
+@@ -387,8 +485,8 @@
+           await page.evaluate(async () => {
+             await document.fonts.ready;
+             document
+-              .getElementById("addon-name-0")
+-              .scrollIntoView({ block: "center" });
++              .querySelector("#quotation-form h3")
++              .scrollIntoView({ block: "start" });
+           });
+           await page.mouse.move(0, 0);
+           if (output === "after") await audit("#quotation-form");
