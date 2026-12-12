@@ -5,17 +5,23 @@ import path from "node:path";
 import { test } from "node:test";
 import vm from "node:vm";
 import React from "react";
+import { Minus, Plus } from "lucide-react";
+import { typescriptLoader } from "./helpers/load-typescript.mjs";
+
+const load = typescriptLoader(process.cwd());
+const { formatCurrency } = load(path.resolve("src/features/quotation/utils.ts"));
+const { priceError } = load(path.resolve("src/domain/submission-validation.ts"));
+const { quotationFormSchema } = load(path.resolve("src/features/quotation/schema.ts"));
 import { renderToStaticMarkup } from "react-dom/server";
-import { Controller, FormProvider, useFieldArray, useForm, useFormContext } from "react-hook-form";
+import { useController, FormProvider, useFieldArray, useForm, useFormContext } from "react-hook-form";
 
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 const filename = path.resolve("src/features/quotation/QuotationBuilder.tsx");
 const source = fs.readFileSync(filename, "utf8");
 const ast = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const component = ast.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "HotelSelection");
-assert.ok(component, "HotelSelection must remain covered by the room rendering regression");
-const compiled = ts.transpileModule(`${component.getText(ast)}\nexports.HotelSelection = HotelSelection;`, {
+const components = ast.statements.filter(node => ts.isFunctionDeclaration(node) && ["RoomPax", "HotelSelection"].includes(node.name?.text));
+const compiled = ts.transpileModule(`${components.map(node => node.getText(ast)).join("\n")}\nexports.HotelSelection = HotelSelection;`, {
 	compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 });
 const exports = {};
@@ -23,9 +29,9 @@ const element = tag => function Element({ children, ...props }) {
 	return React.createElement(tag, props, children);
 };
 vm.runInNewContext(compiled.outputText, {
-	exports, require, React, Controller, useFieldArray, useFormContext,
+	exports, require, React, useController, formatCurrency, priceError, Minus, Plus, useFieldArray, useFormContext,
 	FieldSet: element("fieldset"), FieldLegend: element("legend"), FieldDescription: element("p"),
-	FieldGroup: element("div"), Card: element("section"), Field: element("div"),
+	Field: element("div"),
 	FieldLabel: element("label"), Input: element("input"), FieldError: () => null,
 	Checkbox: ({ checked, onCheckedChange, ...props }) => React.createElement("button", {
 		...props, role: "checkbox", "aria-checked": checked, onClick: () => onCheckedChange(!checked),
@@ -39,7 +45,7 @@ function render(selectedRooms, rooms) {
 		return React.createElement(FormProvider, methods,
 			React.createElement(exports.HotelSelection, { selectedPackage: { rooms } }));
 	}
-	return renderToStaticMarkup(React.createElement(Form));
+	return renderToStaticMarkup(React.createElement(Form)).replaceAll("\u00a0", " ");
 }
 
 const rooms = [
@@ -77,7 +83,27 @@ test("saved room absent from current options stays visible for an explicit decis
 
 test("enabled room keeps its entered price when the package price changes", () => {
 	const html = render([{ room_type: "Double", price: 1700, pax: 2 }], rooms);
-	assert.match(html, /Entered price RM 1,700 retained/);
+	assert.match(html, /RM 1,700.00 per pax/);
+	assert.match(html, /Catalog rate RM 1,800.00/);
+	assert.match(html, /Room total RM 3,400.00/);
 	assert.match(html, /Remove and select this room again to use the current price/);
 	assert.match(html, /id="pax-Double"[^>]*value="2"/);
+});
+
+test("mixed rooms show separate charges and named controls", () => {
+	const html = render([{ room_type: "Quad", price: 100.29, pax: 3 }, { room_type: "Double", price: 0, pax: 1 }], rooms);
+	assert.match(html, /Room total RM 300\.87/);
+	assert.match(html, /Room total RM 0\.00/);
+	assert.match(html, /Increase pax for Quad/);
+	assert.match(html, /Decrease pax for Double/);
+});
+
+test("invalid passenger counts show no charge and block the next step", () => {
+	for (const pax of [NaN, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+		const selected_rooms = [{ room_type: "Double", price: 1800, pax }];
+		assert.match(render(selected_rooms, rooms), /Room total Unavailable/);
+		const result = quotationFormSchema.safeParse({ client_id: "c", package_id: "p", flight_id: "f", selected_rooms });
+		assert.equal(result.success, false);
+		assert.equal(result.error.issues[0].path.join("."), "selected_rooms.0.pax");
+	}
 });
