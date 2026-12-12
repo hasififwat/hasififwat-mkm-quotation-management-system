@@ -1,13 +1,13 @@
 "use client";
 
 import { api } from "convex/_generated/api";
-import { useConvex, useConvexAuth } from "convex/react";
+import { useConvexAuth, useMutation, useQueries } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import {
 	Dialog,
 	DialogClose,
@@ -18,227 +18,251 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { savedAmount } from "@/features/quotation/components/QuotationTable/QuotationExpandedRow";
 import { revisionDate } from "@/features/quotation/revision-display";
 
-type DuplicateGroup = FunctionReturnType<typeof api.quotations.findDuplicates>[number];
-type Candidate = DuplicateGroup["candidates"][number];
+type Groups = FunctionReturnType<typeof api.quotations.findDuplicates>;
+type Candidate = Groups[number]["candidates"][number];
+type Decision = { candidate: Candidate; reviewToken: string };
 
-export default function DuplicatesPage() {
-	const convex = useConvex();
-	const { isAuthenticated } = useConvexAuth();
-	const [duplicates, setDuplicates] = useState<DuplicateGroup[]>([]);
-	const [loadStatus, setLoadStatus] = useState<"loading" | "loaded" | "failed">("loading");
-	const [archivingId, setArchivingId] = useState<Candidate["id"] | null>(null);
-	const [confirmCandidate, setConfirmCandidate] = useState<Candidate | null>(null);
-	const [archiveResult, setArchiveResult] = useState<{
-		success: boolean;
-		message: string;
-	} | null>(null);
+const queries = { groups: { query: api.quotations.findDuplicates, args: {} } };
+const sections = [
+	["room", "Rooms", "No rooms recorded"],
+	["addon", "Add-ons", "None"],
+	["discount", "Discounts", "None"],
+] as const;
 
-	useEffect(() => {
-		if (!isAuthenticated) return;
-		let cancelled = false;
-		const load = async () => {
-			setLoadStatus("loading");
-			try {
-				const result = await convex.query(api.quotations.findDuplicates, {});
-				if (cancelled) return;
-				setDuplicates(result);
-				setLoadStatus("loaded");
-			} catch {
-				if (!cancelled) setLoadStatus("failed");
-			}
-		};
-		void load();
-		return () => {
-			cancelled = true;
-		};
-	}, [convex, isAuthenticated]);
+function allocation(candidate: Candidate, type: string) {
+	return candidate.items
+		.filter((item) => item.type === type)
+		.map((item) => ({
+			description: item.description,
+			quantity: item.quantity,
+			rate: type === "discount" ? Math.abs(item.price) : item.price,
+		}));
+}
 
-	const handleArchive = async (candidate: Candidate) => {
-		if (archivingId !== null) return;
-		setConfirmCandidate(null);
-		setArchivingId(candidate.id);
-		setArchiveResult(null);
-		try {
-			await convex.mutation(api.quotations.archiveQuotation, {
-				id: candidate.id,
-			});
-			setDuplicates((groups) => groups
-				.map((group) => ({
-					...group,
-					candidates: group.candidates.filter((row) => row.id !== candidate.id),
-				}))
-				.filter((group) => group.candidates.length >= 2));
-			setArchiveResult({
-				success: true,
-				message: `Quotation ${candidate.reference} archived successfully.`,
-			});
-		} catch {
-			setArchiveResult({
-				success: false,
-				message: `Could not archive quotation ${candidate.reference}. Reload this page to check its status.`,
-			});
-		} finally {
-			setArchivingId(null);
-		}
-	};
-
-	const showSkeleton = loadStatus === "loading" && duplicates.length === 0;
+function Comparison({
+	group,
+	busy,
+	onSelect,
+}: {
+	group: Groups[number];
+	busy: boolean;
+	onSelect: (decision: Decision) => void;
+}) {
+	const { candidates, clientName, totalAmount, reviewToken } = group;
+	const rows = sections.map(([type, label, empty]) => {
+		const values = candidates.map((candidate) => allocation(candidate, type));
+		const signatures = values.map((lines) =>
+			lines
+				.map((line) => JSON.stringify(line))
+				.sort()
+				.join("\n"),
+		);
+		const differs = new Set(signatures).size > 1;
+		return { type, label, empty, values, differs };
+	});
 
 	return (
-		<div className="workspace-page max-w-7xl space-y-4 md:space-y-6 animate-fadeIn">
+		<Card className="gap-4 p-3 text-sm wrap-anywhere sm:p-5">
+			<div>
+				<h2 className="text-lg font-semibold">{clientName}</h2>
+				<p className="text-muted-foreground">
+					{candidates.length} quotations share a package, flight and total of {savedAmount(totalAmount)}.
+				</p>
+			</div>
+			<div className="grid grid-cols-2 gap-x-2 gap-y-3 tabular-nums sm:gap-x-4">
+				{candidates.map((candidate, index) => (
+					<article
+						key={candidate.id}
+						aria-labelledby={candidate.id}
+						className="row-span-6 grid min-w-0 grid-rows-subgrid rounded-xl border p-2 sm:p-4"
+					>
+						<header className="space-y-1">
+							<h3 id={candidate.id}>
+								<Link
+									href={`/quotations/review/${candidate.id}`}
+									className="font-semibold text-primary underline underline-offset-4 sm:text-base"
+								>
+									{candidate.reference}
+								</Link>
+							</h3>
+							<p className="text-xs text-muted-foreground">Saved {revisionDate(candidate.createdAt)} MYT</p>
+							<p>{candidate.packageName || "Package not recorded"}</p>
+							<p className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+								{candidate.flight ? (
+									<>
+										<span>{candidate.flight.flight}</span>
+										<span>
+											{candidate.flight.departure_sector} {candidate.flight.departure_date}
+										</span>
+										<span>
+											{candidate.flight.return_sector} {candidate.flight.return_date}
+										</span>
+									</>
+								) : (
+									"Flight not recorded"
+								)}
+							</p>
+						</header>
+						{rows.map(({ type, label, empty, values, differs }) => (
+							<section
+								key={type}
+								className={`space-y-2 rounded-md p-2 sm:p-3 ${differs ? "bg-accent text-accent-foreground" : "bg-surface"}`}
+							>
+								<h4 className="flex flex-wrap justify-between gap-1 text-xs font-medium">
+									{label}
+									{differs && <span>Differs</span>}
+								</h4>
+								{!values[index].length && <p>{empty}</p>}
+								{values[index].map(({ description, quantity, rate }, line) => (
+									<div key={line}>
+										<p className="font-semibold">{description.trim() || "Not recorded"}</p>
+										<p className="text-xs">
+											{quantity} pax × {savedAmount(rate)}
+										</p>
+										<p className="font-medium">
+											{type === "discount" && "−"}
+											{savedAmount(quantity * rate)}
+										</p>
+									</div>
+								))}
+							</section>
+						))}
+						<div>
+							<h4 className="text-xs text-muted-foreground">Notes</h4>
+							<p className="whitespace-pre-wrap">{candidate.notes?.trim() || "Not recorded"}</p>
+						</div>
+						<footer className="flex flex-wrap items-end justify-between gap-2 border-t pt-3">
+							<div>
+								<p className="text-xs text-muted-foreground">Saved total</p>
+								<p className="font-semibold sm:text-lg">{savedAmount(totalAmount)}</p>
+							</div>
+							<Button
+								variant="outline"
+								disabled={busy}
+								aria-label={`Archive ${candidate.reference}`}
+								onClick={() => onSelect({ candidate, reviewToken })}
+							>
+								Archive
+							</Button>
+						</footer>
+					</article>
+				))}
+			</div>
+		</Card>
+	);
+}
+
+export default function DuplicatesPage() {
+	const { isAuthenticated } = useConvexAuth();
+	const groups: Groups | Error | undefined = useQueries(isAuthenticated ? queries : {}).groups;
+	const archive = useMutation(api.quotations.archiveQuotation);
+	const [decision, setDecision] = useState<Decision | null>(null);
+	const [busy, setBusy] = useState(false);
+	const [result, setResult] = useState<{ success: boolean; message: string } | null>(null);
+	const feedback = useRef<HTMLParagraphElement>(null);
+	const stale =
+		decision &&
+		!(Array.isArray(groups) && groups.some((group) => group.reviewToken === decision.reviewToken));
+
+	async function confirm() {
+		if (!decision || stale || busy) return;
+		const { candidate, reviewToken } = decision;
+		setBusy(true);
+		setResult(null);
+		try {
+			await archive({ id: candidate.id, duplicateReviewToken: reviewToken });
+			setResult({ success: true, message: `Archived ${candidate.reference}.` });
+		} catch {
+			setResult({
+				success: false,
+				message: `Could not confirm archive of ${candidate.reference}. Reload to check its status.`,
+			});
+		} finally {
+			setBusy(false);
+			setDecision(null);
+		}
+	}
+
+	return (
+		<div className="workspace-page max-w-7xl space-y-4 md:space-y-6">
+			<div>
+				<h1 className="text-xl font-bold tracking-tight md:text-2xl">Compare saved quotations</h1>
+				<p className="text-sm text-muted-foreground">
+					{Array.isArray(groups) && groups.length > 0 && (
+						<span>
+							{groups.length} duplicate {groups.length === 1 ? "group" : "groups"}.{" "}
+						</span>
+					)}
+					Matching totals can hide different allocations. Confirm the client’s choice before archiving.
+				</p>
+			</div>
+			{result && (
+				<p
+					ref={feedback}
+					tabIndex={-1}
+					role={result.success ? "status" : "alert"}
+					className={result.success ? "text-sm" : "text-sm text-destructive"}
+				>
+					{result.message}
+				</p>
+			)}
+			{groups === undefined ? (
+				<div role="status">
+					<span className="sr-only">Loading duplicate quotations…</span>
+					<Skeleton className="h-48" />
+				</div>
+			) : groups instanceof Error ? (
+				<p role="alert" className="text-destructive">
+					Unable to load duplicate quotations. Reload to try again.
+				</p>
+			) : !groups.length ? (
+				<Card className="text-center text-muted-foreground">No duplicates found!</Card>
+			) : (
+				groups.map((group) => (
+					<Comparison
+						key={group.candidates[0].id}
+						group={group}
+						busy={busy}
+						onSelect={(next) => {
+							setResult(null);
+							setDecision(next);
+						}}
+					/>
+				))
+			)}
 			<Dialog
-				open={confirmCandidate !== null}
+				open={!!decision}
 				onOpenChange={(open) => {
-					if (!open) setConfirmCandidate(null);
+					if (!open && !busy) {
+						if (stale)
+							setResult({ success: false, message: "The comparison changed. Review the latest records." });
+						setDecision(null);
+					}
 				}}
 			>
-				<DialogContent>
+				<DialogContent finalFocus={() => feedback.current ?? true}>
 					<DialogHeader>
-						<DialogTitle>Archive Quotation?</DialogTitle>
+						<DialogTitle>Archive {decision?.candidate.reference}?</DialogTitle>
 						<DialogDescription>
-							Quotation <strong>{confirmCandidate?.reference}</strong> will move to the archived list. Its saved details will remain available.
+							This quotation will move to the archived list. Its saved details will remain available.
 						</DialogDescription>
 					</DialogHeader>
-					<DialogFooter className="gap-2">
-						<DialogClose className="inline-flex items-center justify-center gap-2 rounded-md text-sm font-medium h-9 px-4 border border-input bg-background hover:bg-accent hover:text-accent-foreground">
+					{stale && !busy && (
+						<p role="alert">The comparison changed. Close this dialog and review the latest records.</p>
+					)}
+					<DialogFooter>
+						<DialogClose disabled={busy} render={<Button variant="outline" />}>
 							Cancel
 						</DialogClose>
-						<Button
-							type="button"
-							disabled={archivingId !== null}
-							onClick={() => confirmCandidate && handleArchive(confirmCandidate)}
-						>
-							Archive
+						<Button variant="destructive" disabled={busy || !!stale} onClick={confirm}>
+							{busy ? "Archiving…" : "Archive"}
 						</Button>
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
-			<div>
-				<h2 className="wrap-anywhere text-xl font-bold tracking-tight md:text-2xl">
-					Duplicate Quotations
-				</h2>
-				<p role="status" className="sr-only">
-					{loadStatus === "loading" ? "Loading duplicate quotations…" : ""}
-				</p>
-				{showSkeleton ? (
-					<Skeleton aria-hidden="true" className="my-1 h-4 w-44" />
-				) : loadStatus === "failed" ? (
-					<p role="alert" className="text-muted-foreground text-sm">
-						Unable to load duplicate quotations.
-					</p>
-				) : (
-					<p className="text-muted-foreground text-sm">
-						Found {duplicates.length} duplicate group{duplicates.length !== 1 ? "s" : ""}
-					</p>
-				)}
-			</div>
-
-			{archiveResult && (
-				<Card
-					className={
-						archiveResult.success
-							? "border-green-200 bg-green-50"
-							: "border-red-200 bg-red-50"
-					}
-				>
-					<CardContent className="pt-6">
-						<p
-							role={archiveResult.success ? "status" : "alert"}
-							className={
-								archiveResult.success ? "text-green-700" : "text-red-700"
-							}
-						>
-							{archiveResult.message}
-						</p>
-					</CardContent>
-				</Card>
-			)}
-
-			{showSkeleton ? (
-				<Card aria-hidden="true">
-					<CardHeader>
-						<Skeleton className="h-4 w-40" />
-						<Skeleton className="h-4 w-full max-w-xs" />
-					</CardHeader>
-					<CardContent className="space-y-2">
-						<Skeleton className="h-9 w-full" />
-						<Skeleton className="h-9 w-full" />
-					</CardContent>
-				</Card>
-			) : loadStatus === "loaded" && duplicates.length === 0 ? (
-				<Card>
-					<CardContent className="pt-6">
-						<p className="text-center text-muted-foreground">
-							No duplicates found!
-						</p>
-					</CardContent>
-				</Card>
-			) : duplicates.length > 0 ? (
-				<div className="space-y-4">
-					{duplicates.map((dup) => {
-						const groupKey = `${dup.clientName}|${dup.packageId}|${dup.flightId}|${dup.totalAmount}`;
-						return (
-							<Card key={groupKey}>
-								<CardHeader>
-									<CardTitle className="text-base">
-										{dup.clientName} × {dup.candidates.length} candidates
-									</CardTitle>
-									<p className="wrap-anywhere text-sm text-muted-foreground">
-										Package: {dup.packageId} | Flight: {dup.flightId} | Amount:{" "}
-										{dup.totalAmount.toLocaleString("ms-MY", {
-											style: "currency",
-											currency: "MYR",
-										})}
-									</p>
-								</CardHeader>
-								<CardContent>
-									<div className="space-y-2">
-										<div>
-											<p className="text-sm font-medium mb-2">Saved quotations:</p>
-											<div className="space-y-2">
-												{dup.candidates.map((candidate) => (
-													<div
-														key={candidate.id}
-														className="flex flex-col items-start gap-2 rounded-md bg-muted px-3 py-2 sm:flex-row sm:items-center"
-													>
-														<div className="min-w-0 flex-1 wrap-anywhere text-sm">
-															<Link
-																href={`/quotations/review/${candidate.id}`}
-																className="font-medium underline underline-offset-4"
-															>
-																{candidate.reference}
-															</Link>
-															<p className="text-xs text-muted-foreground">
-																Saved at (Kuala Lumpur): {revisionDate(candidate.createdAt)}
-															</p>
-														</div>
-														<Button
-															type="button"
-																	variant="outline"
-															size="sm"
-																	aria-label={`Archive ${candidate.reference}`}
-															disabled={archivingId !== null}
-															className="self-end sm:self-auto"
-															onClick={() => setConfirmCandidate(candidate)}
-														>
-															{archivingId === candidate.id ? "Archiving..." : "Archive"}
-														</Button>
-													</div>
-												))}
-											</div>
-										</div>
-										<p className="mt-4 text-xs text-amber-800 dark:text-amber-300">
-											Open and compare the saved quotations before deciding which to archive.
-										</p>
-									</div>
-								</CardContent>
-							</Card>
-						);
-					})}
-				</div>
-			) : null}
 		</div>
 	);
 }
