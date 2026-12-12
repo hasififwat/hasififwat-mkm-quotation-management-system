@@ -1,10 +1,10 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import type { z } from "zod";
-import type { quotationRowSchema } from "~/features/quotation/schema";
+import type { FunctionReturnType } from "convex/server";
+import type { api } from "convex/_generated/api";
 
-export type Quotation = z.infer<typeof quotationRowSchema>;
+export type Quotation = FunctionReturnType<typeof api.quotations.listPaginated>["page"][number];
 
 export const COLUMN_LABELS: Record<string, string> = {
 	quotation_number: "Ref No.",
