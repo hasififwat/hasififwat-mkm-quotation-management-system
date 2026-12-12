@@ -5,7 +5,7 @@ import type { Id } from "convex/_generated/dataModel";
 import { Plus, Users } from "lucide-react";
 import { Fragment, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useListingSearch } from "~/hooks/useListingSearch";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
@@ -80,9 +80,8 @@ export default function ClientsListingPage({
 	total,
 	loadStatus,
 }: Props) {
-	const router = useRouter();
 	const searchParams = useSearchParams();
-	const navigate = (url: string) => router.push(url, { scroll: false });
+	const navigate = (url: string) => window.history.pushState(null, "", url);
 	const queryString = searchParams.toString();
 	const isLoading = loadStatus === "loading";
 
@@ -100,8 +99,8 @@ export default function ClientsListingPage({
 
 	const search = useListingSearch("/clients");
 
-	function firstPageParams() {
-		const params = new URLSearchParams(queryString);
+	function firstPageParams(query: string) {
+		const params = new URLSearchParams(query);
 		params.delete("cursor");
 		params.delete("offset");
 		return params;
@@ -113,7 +112,7 @@ export default function ClientsListingPage({
 	}
 
 	function handleTogglePic(pic: string) {
-		const params = firstPageParams();
+		const params = firstPageParams(window.location.search);
 		const current = params.getAll("pic");
 		params.delete("pic");
 		const next = current.includes(pic)
@@ -124,13 +123,13 @@ export default function ClientsListingPage({
 	}
 
 	function handleClearPics() {
-		const params = firstPageParams();
+		const params = firstPageParams(window.location.search);
 		params.delete("pic");
 		navigate(buildUrl(params));
 	}
 
 	function handleNextPage() {
-		const params = firstPageParams();
+		const params = firstPageParams(window.location.search);
 		if (isFiltered) {
 			const next = offset + PAGE_SIZE;
 			if (next < total) params.set("offset", String(next));
@@ -142,7 +141,7 @@ export default function ClientsListingPage({
 	}
 
 	function handlePreviousPage() {
-		const params = firstPageParams();
+		const params = firstPageParams(window.location.search);
 		if (isFiltered && offset > PAGE_SIZE) params.set("offset", String(offset - PAGE_SIZE));
 		if (!isFiltered && previousCursor) params.set("cursor", previousCursor);
 		navigate(buildUrl(params));
@@ -183,7 +182,7 @@ export default function ClientsListingPage({
 						actions={picFilters.length ? [{ label: "Clear filter", onClick: handleClearPics }] : []}
 					/>
 					{!isFirstPage && <Button variant="outline" size="sm" asChild>
-						<Link href={buildUrl(firstPageParams())}>First page</Link>
+						<Link href={buildUrl(firstPageParams(queryString))}>First page</Link>
 					</Button>}
 				</TableToolbar>
 				<ListStatus kind="loading">{isLoading ? "Loading clients…" : ""}</ListStatus>

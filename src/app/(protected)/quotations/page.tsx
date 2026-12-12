@@ -52,8 +52,8 @@ export default function QuotationsPage() {
 	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
 	const allColumnIds = Object.keys(COLUMN_LABELS);
 
-	function buildUrl(changes: Record<string, string | null> = {}) {
-		const params = new URLSearchParams(searchParams.toString());
+	function buildUrl(changes: Record<string, string | null> = {}, queryString = searchParams.toString()) {
+		const params = new URLSearchParams(queryString);
 		params.delete("cursor");
 		for (const [key, value] of Object.entries(changes)) {
 			if (value) params.set(key, value);
@@ -61,6 +61,10 @@ export default function QuotationsPage() {
 		}
 		const query = params.toString();
 		return query ? `/quotations?${query}` : "/quotations";
+	}
+
+	function changeFilter(key: "status" | "package_id", value: string) {
+		window.history.pushState(null, "", buildUrl({ [key]: value }, window.location.search));
 	}
 
 	function handleSortChange([sort]: SortingState) {
@@ -112,12 +116,12 @@ export default function QuotationsPage() {
 					}}
 				>
 					<select aria-label="Status" className={filterStyle} value={status}
-						onChange={event => router.push(buildUrl({ status: event.target.value }))}>
+						onChange={event => changeFilter("status", event.target.value)}>
 						<option value="">All statuses</option>
 						{statuses.map(value => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
 					</select>
 					<select aria-label="Package" className={`${filterStyle} w-44`} value={packageId}
-						onChange={event => router.push(buildUrl({ package_id: event.target.value }))}>
+						onChange={event => changeFilter("package_id", event.target.value)}>
 						<option value="">All packages</option>
 						{packageId && !result?.packageChoices.some(pkg => pkg.id === packageId) &&
 							<option value={packageId}>{isLoading ? "Loading package…" : "Unavailable package"}</option>}
