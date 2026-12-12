@@ -3,15 +3,17 @@
 import { PAGE_SIZE } from "convex/constants";
 import type { Id } from "convex/_generated/dataModel";
 import { Plus, Users } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useListingSearch } from "~/hooks/useListingSearch";
 import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import { Card } from "~/components/ui/card";
 import { ListDetailRow, ListDisclosure, ListPagination, ListStatus } from "~/components/ui/list-controls";
 import { ListPageLayout } from "~/components/ui/list-page-layout";
 import { ListChoices } from "~/components/ui/list-choices";
+import { Skeleton } from "~/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { TableToolbar } from "~/components/ui/table-toolbar";
 import { ClientExpandedQuotations, formatClientRecordDate } from "./ClientExpandedQuotations";
@@ -55,6 +57,7 @@ interface Props {
 	clients: ClientWithStats[];
 	isDone: boolean;
 	isFirstPage: boolean;
+	previousCursor: string | null;
 	continueCursor: string | null;
 	searchTerm: string;
 	picFilters: string[];
@@ -68,6 +71,7 @@ export default function ClientsListingPage({
 	clients,
 	isDone,
 	isFirstPage,
+	previousCursor,
 	continueCursor,
 	searchTerm,
 	picFilters,
@@ -94,34 +98,14 @@ export default function ClientsListingPage({
 		setExpandedClientId(null);
 	}
 
-	const [searchDraft, setSearchDraft] = useState({ searchTerm, value: searchTerm });
-	const localSearch = searchDraft.searchTerm === searchTerm ? searchDraft.value : searchTerm;
-	if (searchDraft.searchTerm !== searchTerm) {
-		setSearchDraft({ searchTerm, value: searchTerm });
+	const search = useListingSearch("/clients");
+
+	function firstPageParams() {
+		const params = new URLSearchParams(queryString);
+		params.delete("cursor");
+		params.delete("offset");
+		return params;
 	}
-
-	useEffect(() => {
-		if (localSearch === searchTerm) return;
-		const timer = setTimeout(() => {
-			const params = new URLSearchParams(queryString);
-			params.delete("cursor");
-			params.delete("offset");
-			if (localSearch.trim()) params.set("q", localSearch.trim());
-			else params.delete("q");
-			const qs = params.toString();
-			router.push(`/clients${qs ? `?${qs}` : ""}`, { scroll: false });
-		}, 400);
-		return () => clearTimeout(timer);
-	}, [localSearch, searchTerm, queryString, router]);
-
-	useEffect(() => {
-		function restoreSearch() {
-			const value = new URLSearchParams(window.location.search).get("q") ?? "";
-			setSearchDraft({ searchTerm: value, value });
-		}
-		window.addEventListener("popstate", restoreSearch);
-		return () => window.removeEventListener("popstate", restoreSearch);
-	}, []);
 
 	function buildUrl(params: URLSearchParams) {
 		const qs = params.toString();
@@ -129,11 +113,9 @@ export default function ClientsListingPage({
 	}
 
 	function handleTogglePic(pic: string) {
-		const params = new URLSearchParams(searchParams.toString());
+		const params = firstPageParams();
 		const current = params.getAll("pic");
 		params.delete("pic");
-		params.delete("cursor");
-		params.delete("offset");
 		const next = current.includes(pic)
 			? current.filter((p) => p !== pic)
 			: [...current, pic];
@@ -142,17 +124,13 @@ export default function ClientsListingPage({
 	}
 
 	function handleClearPics() {
-		const params = new URLSearchParams(searchParams.toString());
+		const params = firstPageParams();
 		params.delete("pic");
-		params.delete("cursor");
-		params.delete("offset");
 		navigate(buildUrl(params));
 	}
 
 	function handleNextPage() {
-		const params = new URLSearchParams(searchParams.toString());
-		params.delete("cursor");
-		params.delete("offset");
+		const params = firstPageParams();
 		if (isFiltered) {
 			const next = offset + PAGE_SIZE;
 			if (next < total) params.set("offset", String(next));
@@ -164,16 +142,10 @@ export default function ClientsListingPage({
 	}
 
 	function handlePreviousPage() {
-		if (isFiltered) {
-			const params = new URLSearchParams(searchParams.toString());
-			params.delete("cursor");
-			const prev = Math.max(0, offset - PAGE_SIZE);
-			if (prev > 0) params.set("offset", String(prev));
-			else params.delete("offset");
-			navigate(buildUrl(params));
-		} else {
-			router.back();
-		}
+		const params = firstPageParams();
+		if (isFiltered && offset > PAGE_SIZE) params.set("offset", String(offset - PAGE_SIZE));
+		if (!isFiltered && previousCursor) params.set("cursor", previousCursor);
+		navigate(buildUrl(params));
 	}
 
 	return (
@@ -193,8 +165,7 @@ export default function ClientsListingPage({
 					search={{
 						label: "Search clients",
 						placeholder: "Name or phone number",
-						value: localSearch,
-						onChange: (event) => setSearchDraft({ searchTerm, value: event.target.value }),
+						...search,
 						isLoading,
 					}}
 				>
@@ -211,6 +182,9 @@ export default function ClientsListingPage({
 						onToggle={handleTogglePic}
 						actions={picFilters.length ? [{ label: "Clear filter", onClick: handleClearPics }] : []}
 					/>
+					{!isFirstPage && <Button variant="outline" size="sm" asChild>
+						<Link href={buildUrl(firstPageParams())}>First page</Link>
+					</Button>}
 				</TableToolbar>
 				<ListStatus kind="loading">{isLoading ? "Loading clients…" : ""}</ListStatus>
 				{loadStatus === "failed" && <ListStatus kind="error">Unable to load clients.</ListStatus>}
@@ -226,6 +200,12 @@ export default function ClientsListingPage({
 						</TableRow>
 					</TableHeader>
 					<TableBody className="block @2xl:table-row-group @max-2xl:[&_tr[id]]:block @max-2xl:[&_tr[id]>td]:block">
+						{isLoading && <TableRow aria-hidden="true" className="block @2xl:table-row">
+							<TableCell colSpan={6} className="block space-y-3 p-4 @2xl:table-cell">
+								<Skeleton className="h-5 w-2/3" />
+								<Skeleton className="h-4 w-full" />
+							</TableCell>
+						</TableRow>}
 						{emptyMessage && <TableRow className="block hover:bg-transparent @2xl:table-row">
 							<TableCell colSpan={6} className="block whitespace-normal @2xl:table-cell">
 								<div className="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground">
@@ -265,10 +245,16 @@ export default function ClientsListingPage({
 											</span>
 											<div className="min-w-0 wrap-anywhere">
 												<span className="block">{client.name}</span>
-												<Link href={`/clients/${client.id}`} aria-label={`View client and history for ${client.name}`}
-													className="inline-block rounded-sm text-xs font-medium text-accent-foreground hover:underline">
-													View client and history
-												</Link>
+												<div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-accent-foreground">
+													<Link href={`/clients/${client.id}`} aria-label={`View client and history for ${client.name}`}
+														className="rounded-sm hover:underline">
+														View client and history
+													</Link>
+													<Link href={`/quotations/create?client_id=${client.id}`} aria-label={`Create quote for ${client.name}`}
+														className="rounded-sm hover:underline">
+														Create quote
+													</Link>
+												</div>
 											</div>
 										</div>
 									</TableHead>
@@ -306,10 +292,10 @@ export default function ClientsListingPage({
 				</Table>
 				<ListPagination
 					hideControls={isFirstPage && isDone}
-					previous={{ label: "Previous", onClick: isFirstPage || isLoading ? undefined : handlePreviousPage }}
+					previous={{ label: "Previous", onClick: isFirstPage || loadStatus !== "loaded" ? undefined : handlePreviousPage }}
 					next={{ label: "Next", onClick: isDone || loadStatus !== "loaded" ? undefined : handleNextPage }}
 					summary={loadStatus === "loaded"
-						? isFiltered && total > 0
+						? isFiltered && total > offset
 							? `Showing ${offset + 1}–${Math.min(offset + PAGE_SIZE, total)} of ${total}`
 							: `${total} ${total === 1 ? "client" : "clients"}`
 						: isLoading ? "Loading…" : "Unavailable"}

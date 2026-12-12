@@ -207,12 +207,14 @@ function renderClientListing(inquiries = []) {
   };
 }
 
-test("the Clients listing shows the history link beneath the name while the quotation row is collapsed", () => {
+test("the Clients listing offers history and a prefilled quote beneath the name while the quotation row is collapsed", () => {
   const nodes = renderClientListing()();
   const nameCell = nodes.find(node => node.type === "th" && node.props.scope === "row");
   const nameAndLink = elements(nameCell).filter(node => node.props?.children === "Fixture Client" || node.props?.href);
 
-  assert.deepEqual(nameAndLink.map(node => node.props.children), ["Fixture Client", "View client and history"]);
+  assert.deepEqual(nameAndLink.map(node => node.props.children), ["Fixture Client", "View client and history", "Create quote"]);
+  assert.equal(nameAndLink[2].props.href, "/quotations/create?client_id=client-1");
+  assert.equal(nameAndLink[2].props["aria-label"], "Create quote for Fixture Client");
   assert.equal(nameAndLink[1].props.href, "/clients/client-1");
   assert.equal(nodes.find(node => node.props?.["aria-label"] === "Expand quotations for Fixture Client").props["aria-expanded"], false);
   assert.ok(nodes.every(node => node.props?.["aria-label"] !== "Client quotations"));

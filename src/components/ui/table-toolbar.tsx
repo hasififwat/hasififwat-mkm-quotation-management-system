@@ -5,6 +5,7 @@ import { Input } from "~/components/ui/input";
 
 type TableToolbarProps = {
 	children: ReactNode;
+	wideFilters?: boolean;
 	search: {
 		label: string;
 		placeholder: string;
@@ -14,10 +15,13 @@ type TableToolbarProps = {
 	};
 };
 
-export function TableToolbar({ children, search }: TableToolbarProps) {
+export function TableToolbar({ children, search, wideFilters }: TableToolbarProps) {
 	return (
 		<div className="@container border-b border-border">
-			<div className="flex flex-col gap-2 p-4 @lg:flex-row @lg:items-center @lg:gap-3">
+			<div className={wideFilters
+				? "flex flex-col gap-2 p-4 @4xl:flex-row @4xl:items-center @4xl:gap-3"
+				: "flex flex-col gap-2 p-4 @lg:flex-row @lg:items-center @lg:gap-3"
+			}>
 				<div className="flex flex-wrap items-center gap-2">{children}</div>
 				<form
 					className="relative min-w-0 flex-1"
