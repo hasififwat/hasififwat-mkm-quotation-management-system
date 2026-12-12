@@ -750,6 +750,7 @@ export const createPackageWithFlight = mutation({
         v.object({
           name: v.string(),
           season: v.optional(v.string()),
+          expectedPackageId: v.optional(v.union(v.id("packages"), v.null())),
           rooms: v.optional(
             v.array(
               v.object({
@@ -789,10 +790,16 @@ export const createPackageWithFlight = mutation({
     const roomTemplates = await ctx.db.query("room_templates").collect();
     const existingPackages = await ctx.db.query("packages").collect();
 
-    for (const item of args.payload.packages) {
-      const matched = existingPackages.some((pkg) => pkg.name === item.name && pkg.year === args.payload.year && (pkg.season || "") === (item.season || ""));
-      if (!matched && !item.rooms?.length) requirePrices(roomTemplates);
-    }
+    const reviewed = args.payload.packages.map(item => {
+      const matchedPackage = existingPackages.find(pkg =>
+        pkg.name === item.name && pkg.year === args.payload.year && (pkg.season || "") === (item.season || ""),
+      );
+      if (item.expectedPackageId !== undefined && item.expectedPackageId !== (matchedPackage?._id ?? null)) {
+        throw new ConvexError({ code: "SCHEDULE_TARGET_CHANGED" });
+      }
+      if (!matchedPackage && !item.rooms?.length) requirePrices(roomTemplates);
+      return { packageItem: item, matchedPackage };
+    });
 
     const createdPackageIds: Array<{
       name: string;
@@ -800,16 +807,7 @@ export const createPackageWithFlight = mutation({
       action: "created" | "updated";
     }> = [];
 
-    for (const packageItem of args.payload.packages) {
-      const packageSeason = packageItem.season || "";
-
-      const matchedPackage = existingPackages.find(
-        (pkg) =>
-          pkg.name === packageItem.name &&
-          pkg.year === args.payload.year &&
-          (pkg.season || "") === packageSeason,
-      );
-
+    for (const { packageItem, matchedPackage } of reviewed) {
       const packageDocId = matchedPackage
         ? matchedPackage._id
         : await ctx.db.insert("packages", {

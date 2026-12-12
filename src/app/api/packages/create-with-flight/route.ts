@@ -1,3 +1,4 @@
+import { ConvexError } from "convex/values";
 import { api } from "convex/_generated/api";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
@@ -16,6 +17,9 @@ export async function POST(request: NextRequest) {
 
 		return NextResponse.json({ success: true });
 	} catch (error) {
+		if (error instanceof ConvexError && error.data?.code === "SCHEDULE_TARGET_CHANGED") {
+			return NextResponse.json({ success: false, code: error.data.code }, { status: 409 });
+		}
 		console.error("Error in packages.create-with-flight API route:", error);
 		return NextResponse.json(
 			{

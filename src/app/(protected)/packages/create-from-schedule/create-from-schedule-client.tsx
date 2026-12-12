@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { Download, UploadCloud } from "lucide-react";
 import Link from "next/link";
+import { SCHEDULE_TARGET_YEAR } from "~/hooks/useExtractPackage";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { PackageUploadProvider, usePackageUploadContext } from "~/features/packages/Context/PackageUploadContext";
@@ -15,6 +16,7 @@ function PackageCreateFromScheduleContent() {
 	const { handleFileUpload, fileName, uploadError, packageData, seasonalPrices } = usePackageUploadContext();
 	const [dragging, setDragging] = useState(false);
 	const [save, setSave] = useState<ScheduleSave>("idle");
+	const sourceYear = packageData?.[0]?.flights[0]?.year_key;
 	const priced = new Set(seasonalPrices.filter(item => item.rooms.length).map(item => item.season));
 
 	return (
@@ -63,8 +65,8 @@ function PackageCreateFromScheduleContent() {
 					<CardHeader className="border-b p-4">
 						<CardTitle>CSV preview · {fileName}</CardTitle>
 						<p className="text-muted-foreground">Groups by package and season · {packageData.length}. New packages start unpublished. Matching packages only receive flight updates.</p>
-						{packageData[0].flights[0].year_key !== "2026/2027" && (
-							<p role="alert">The file name indicates {packageData[0].flights[0].year_key}. Existing matches refer to that year. This form saves to 2026/2027.</p>
+						{sourceYear !== SCHEDULE_TARGET_YEAR && (
+							<p role="alert">File year {sourceYear}. The actions below apply to {SCHEDULE_TARGET_YEAR}.</p>
 						)}
 						<div className="mt-2 flex flex-wrap gap-2">
 							<SetSeasonalPriceButton disabled={save !== "idle"} />
@@ -72,6 +74,7 @@ function PackageCreateFromScheduleContent() {
 						</div>
 						{save === "saving" && <p role="status">Saving selection…</p>}
 						{save === "saved" && <p role="status">Selection saved. <Link className="underline" href="/packages">View packages</Link></p>}
+						{save === "conflict" && <p role="alert">Matches changed. Nothing was saved. Reload and check the CSV again.</p>}
 						{save === "unknown" && <p role="alert">Save unconfirmed. <Link className="underline" href="/packages" target="_blank" rel="noopener noreferrer">Check Packages in a new tab</Link> before trying again.</p>}
 					</CardHeader>
 					<CardContent className="px-4">
@@ -82,7 +85,7 @@ function PackageCreateFromScheduleContent() {
 										<span className="grid min-w-0 gap-1">
 											<span className="text-base font-semibold">{pkg.name} · {pkg.season}</span>
 											<span className="font-normal text-muted-foreground">
-												{pkg.flights.length} {pkg.flights.length === 1 ? "flight" : "flights"} · {pkg.already_exists ? "Existing package · Flights only" : priced.has(pkg.season) ? "Draft room rates" : "Template rates"}
+												{pkg.flights.length} {pkg.flights.length === 1 ? "flight" : "flights"} · {pkg.targetPackageId ? "Existing package · Update flights only" : priced.has(pkg.season) ? "Create · Draft room rates" : "Create · Template rates"}
 											</span>
 										</span>
 									</AccordionTrigger>
