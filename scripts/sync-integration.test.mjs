@@ -24,7 +24,7 @@ for(const code of ['PACKAGE_SYNC_CONFLICT','FLIGHT_SYNC_CONFLICT','PACKAGE_REFER
  error.stack='Request ID abc123\nServer stack';
  const format=pageFunction('syncErrorMessage',{ConvexError,isPackageReferenceConflict});
  assert.equal(format(error),message);
- assert.equal(format(new Error('Unknown failure')),'Error: Unknown failure');
+ assert.match(format(new Error('Unknown failure')), /Check saved records/);
 });
 test('stale package with pending flight actions stops before every flight operation',async()=>{
  const s=state();const id=await create(s,form());await s.ctx.db.patch(id,{source:'sync'});
@@ -188,7 +188,7 @@ for (const failedWrite of ['add', 'update']) {
     assert.equal(result.flightsAdded + result.flightsUpdated, 0);
     assert.equal(result.flightsRemoved, 1);
     assert.equal(result.errors.length, 2);
-    assert.match(result.errors[0], /Injected flight write failure/);
+    assert.match(result.errors[0], /flight MENARA JAM 2027-01-03: Could not confirm this change/);
     assert.match(result.errors[1], /Skipped removal.*MENARA JAM.*2027-01-01.*failed/i);
 
     const retry = await review(csv);

@@ -2,7 +2,6 @@
 
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import { ConvexError } from "convex/values";
 import { useMutation, useQuery } from "convex/react";
 import { FileSpreadsheet, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -15,18 +14,19 @@ import { prepareSync, reviewSync } from "~/features/packages/sync/review";
 import { countSyncPlanWrites, type ApplyProgress, type ApplyResult } from "~/features/packages/sync/types";
 
 function syncErrorMessage(error: unknown): string {
-  if (error instanceof ConvexError) {
+  if (error && typeof error === "object" && "data" in error) {
     if (isPackageReferenceConflict(error.data)) return error.data.message;
     const data = error.data;
     if (
       data &&
       typeof data === "object" &&
+      "code" in data && "message" in data &&
       (data.code === "PACKAGE_SYNC_CONFLICT" || data.code === "FLIGHT_SYNC_CONFLICT") &&
       typeof data.message === "string"
     )
       return data.message;
   }
-  return String(error);
+  return "Could not confirm this change. Check saved records before retrying.";
 }
 
 type Upload = { name: string; text: string } | { error: string } | "reading" | null;
@@ -387,8 +387,10 @@ export default function PackageSyncPage() {
         current: `Classifying ${plan.packagesToPromote.length} packages as sync…`,
       });
       try {
-        await promotePackageToSync({ ids: plan.packagesToPromote });
-        packagesPromoted = plan.packagesToPromote.length;
+        packagesPromoted = await promotePackageToSync({ ids: plan.packagesToPromote });
+        if (packagesPromoted !== plan.packagesToPromote.length) {
+          errors.push("Some packages were no longer eligible for classification. Check their saved source.");
+        }
       } catch (e) {
         errors.push(`Promote packages: ${syncErrorMessage(e)}`);
       }
@@ -496,8 +498,10 @@ export default function PackageSyncPage() {
         current: `Classifying ${plan.flightsToPromote.length} flights as sync…`,
       });
       try {
-        await promoteToSync({ ids: plan.flightsToPromote });
-        flightsPromoted = plan.flightsToPromote.length;
+        flightsPromoted = await promoteToSync({ ids: plan.flightsToPromote });
+        if (flightsPromoted !== plan.flightsToPromote.length) {
+          errors.push("Some flights were no longer eligible for classification. Check their saved source.");
+        }
       } catch (e) {
         errors.push(`Promote flights: ${syncErrorMessage(e)}`);
       }
