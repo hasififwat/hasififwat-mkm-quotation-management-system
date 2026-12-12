@@ -1,201 +1,132 @@
 "use client";
 
-import { zodResolver } from "@hookform/resolvers/zod";
-import { Controller, useForm } from "react-hook-form";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
-	Dialog,
-	DialogClose,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-	DialogTrigger,
+	Dialog, DialogClose, DialogContent, DialogDescription,
+	DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from "@/components/ui/dialog";
-import {
-	Field,
-	FieldContent,
-	FieldDescription,
-	FieldError,
-	FieldGroup,
-	FieldLabel,
-	FieldSeparator,
-	FieldSet,
-	FieldTitle,
-} from "@/components/ui/field";
+import { SCHEDULE_TARGET_YEAR } from "~/hooks/useExtractPackage";
 import { Checkbox } from "~/components/ui/checkbox";
-import { SeasonBadge } from "~/components/ui/season-badge";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "~/components/ui/select";
 import { usePackageUploadContext } from "../Context/PackageUploadContext";
-import {
-	type ISelectedPackageFormSchema,
-	selectedPackageFormSchema,
-} from "../schema";
+import { selectedPackageFormSchema } from "../schema";
 
-export default function SelectPackageButton() {
+export type ScheduleSave = "idle" | "saving" | "saved" | "unknown" | "conflict";
+
+export default function SelectPackageButton({ save, onSaveChange }: {
+	save: ScheduleSave;
+	onSaveChange: (state: ScheduleSave) => void;
+}) {
 	const { packageData, seasonalPrices } = usePackageUploadContext();
-	const packageList = packageData ?? [];
+	const [year, setYear] = useState("");
+	const [selected, setSelected] = useState<number[]>([]);
+	const [error, setError] = useState("");
+	const submitted = useRef(false);
+	const packages = packageData ?? [];
+	const sourceYear = packages[0]?.flights[0]?.year_key;
+	const ready = year === SCHEDULE_TARGET_YEAR && packages.length > 0 &&
+		packages.every(pkg => pkg.targetPackageId !== undefined);
 
-	const _form = useForm<ISelectedPackageFormSchema>({
-		resolver: zodResolver(selectedPackageFormSchema),
-		defaultValues: {
-			year: "",
-			packages: packageList.map((pkg) => ({
-				name: pkg.name,
-				season: pkg.season,
-				flights: pkg.flights,
-				selected: false,
-			})),
-		},
-	});
+	async function submit(event: React.FormEvent<HTMLFormElement>) {
+		event.preventDefault();
+		if (submitted.current || !ready) return;
+		if (!selected.length) {
+			setError("Select at least one package and season.");
+			return;
+		}
 
+		const result = selectedPackageFormSchema.safeParse({
+			year,
+			packages: packages.map((pkg, index) => ({ ...pkg, selected: selected.includes(index) })),
+		});
+		if (!result.success) {
+			const issue = result.error.issues[0];
+			const pkg = packages[Number(issue.path[1])];
+			setError(pkg ? `${pkg.name} · ${pkg.season}. ${issue.message} Correct the CSV and reload this page.` : issue.message);
+			return;
+		}
 
-	const { handleSubmit } = _form;
-
-	const _onSubmit = (data: ISelectedPackageFormSchema) => {
-		const filteredPackages = data.packages.filter((pkg) => pkg.selected);
-		const seasonalPriceMap = new Map(
-			seasonalPrices.map((item) => [item.season, item.rooms]),
-		);
-		const postData = {
-			year: data.year,
-			packages: filteredPackages.map((pkg) => ({
-				name: pkg.name,
-				season: pkg.season,
-				flights: pkg.flights,
-				rooms: seasonalPriceMap.get(pkg.season) ?? [],
-			})),
-		};
-
-		fetch("/api/packages/create-with-flight", {
-			method: "POST",
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify(postData),
-		})
-			.then(async (res) => {
-				if (!res.ok) {
-					const body = (await res.json().catch(() => ({}))) as { error?: string };
-					console.error("Failed to create package:", body.error ?? res.status);
-				}
-			})
-			.catch((err) => console.error(err));
-	};
+		const rates = new Map(seasonalPrices.map(item => [item.season, item.rooms]));
+		const payload = result.data.packages.flatMap(({ name, season, flights, selected }, index) => {
+			if (!selected) return [];
+			return [{
+				name, season, flights,
+				rooms: rates.get(season) ?? [],
+				expectedPackageId: packages[index].targetPackageId,
+			}];
+		});
+		setError("");
+		submitted.current = true;
+		onSaveChange("saving");
+		try {
+			const response = await fetch("/api/packages/create-with-flight", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ year, packages: payload }),
+			});
+			const body = await response.json();
+			if (response.status === 409 && body.code === "SCHEDULE_TARGET_CHANGED") {
+				onSaveChange("conflict");
+			} else {
+				onSaveChange(response.ok && body.success === true ? "saved" : "unknown");
+			}
+		} catch {
+			onSaveChange("unknown");
+		}
+	}
 
 	return (
 		<Dialog>
-			<DialogTrigger
-				render={<Button variant="outline">Select Package </Button>}
-			/>
-
-			<DialogContent className="sm:max-w-sm md:max-w-lg lg:max-w-xl ">
-				<form
-					onSubmit={handleSubmit(_onSubmit)}
-					//hide scrollbar but allow scrolling
-				>
-					<DialogHeader className="border-b pb-4">
-						<DialogTitle>Select Package to create</DialogTitle>
+			<DialogTrigger render={<Button>Select packages</Button>} />
+			<DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+				<form onSubmit={submit} className="min-w-0 space-y-4 wrap-anywhere">
+					<DialogHeader className="pr-6">
+						<DialogTitle>Select packages</DialogTitle>
 						<DialogDescription>
-							Create a new package using the selected package data
+							{sourceYear !== SCHEDULE_TARGET_YEAR && `File year ${sourceYear}. `}
+							Save to {SCHEDULE_TARGET_YEAR}. Choose each season separately.
 						</DialogDescription>
 					</DialogHeader>
-					<div
-						className="grid gap-4 max-h-[50vh] md:max-h-[70vh] overflow-y-auto no-scrollbar "
-						style={{
-							scrollbarWidth: "none",
-						}}
-					>
-						<Controller
-							name="year"
-							control={_form.control}
-							render={({ field, fieldState }) => (
-								<Field data-invalid={fieldState.invalid}>
-									<FieldLabel htmlFor="package-year-select">
-										Package Year
-									</FieldLabel>
-									<Select
-										name={field.name}
-										value={field.value}
-										onValueChange={field.onChange}
-									>
-										<SelectTrigger
-											id="package-year-select"
-											aria-invalid={fieldState.invalid}
-										>
-											<SelectValue placeholder="Select" />
-										</SelectTrigger>
-										<SelectContent>
-											<SelectItem value="2026/2027">2026/2027</SelectItem>
-										</SelectContent>
-									</Select>
-									<FieldDescription>
-										Choose the year for the new package. This will help in
-										organizing and categorizing your packages effectively.
-									</FieldDescription>
-									{fieldState.invalid && (
-										<FieldError errors={[fieldState.error]} />
-									)}
-								</Field>
-							)}
-						/>
-
-						<FieldSeparator />
-
-						<FieldSet>
-							<FieldTitle>Available Packages</FieldTitle>
-							<FieldDescription>
-								Select one or more packages to use as a base for your new
-								package.
-							</FieldDescription>
-							<FieldGroup data-slot="checkbox-group">
-								{packageList.map((pkg, index) => (
-									<Controller
-										key={`${pkg.name}-${pkg.season}-${index}`}
-										name={`packages.${index}.selected`}
-										control={_form.control}
-										render={({ field }) => {
-											return (
-												<FieldLabel htmlFor={`packages.${index}.selected`}>
-													<Field orientation="horizontal">
-														<Checkbox
-															id={`packages.${index}.selected`}
-															name={`packages.${index}.selected`}
-															checked={field.value}
-															onCheckedChange={(checked) => {
-																field.onChange(checked);
-																field.onBlur();
-															}}
-														/>
-														<FieldContent>
-															<FieldTitle>{pkg.name}</FieldTitle>
-															<FieldDescription>
-																<span className="inline-flex items-center gap-1">
-																	<SeasonBadge season={pkg.season} />
-																	<span>
-																		• {pkg.flights.length} flights included
-																	</span>
-																</span>
-															</FieldDescription>
-														</FieldContent>
-													</Field>
-												</FieldLabel>
-											);
-										}}
-									/>
-								))}
-							</FieldGroup>
-						</FieldSet>
-					</div>
-
-					<DialogFooter className="pt-4">
-						<DialogClose render={<Button variant="outline">Cancel</Button>} />
-						<Button type="submit">Create Packages</Button>
+					<fieldset disabled={save !== "idle"} className="min-w-0 space-y-3">
+						<label className="grid gap-2 font-medium">
+							Umrah year
+							<select required value={year} onChange={event => setYear(event.target.value)} className="h-10 rounded-md border border-input bg-surface px-3">
+								<option value="">Choose Umrah year</option>
+								<option>{SCHEDULE_TARGET_YEAR}</option>
+							</select>
+						</label>
+						{packages.map((pkg, index) => (
+							<label key={index} className="flex items-center gap-3 rounded-lg border p-3 has-checked:bg-accent">
+								<Checkbox
+									checked={selected.includes(index)}
+									disabled={save !== "idle"}
+									onCheckedChange={checked => {
+										setError("");
+										setSelected(current => checked ? [...current, index] : current.filter(i => i !== index));
+									}}
+								/>
+								<span className="min-w-0">
+									<strong>{pkg.name} · {pkg.season}</strong>
+									<span className="block text-muted-foreground">
+										{pkg.flights.length} {pkg.flights.length === 1 ? "flight" : "flights"}
+										{" · "}{SCHEDULE_TARGET_YEAR}
+										<span className="block font-medium text-foreground">
+											{pkg.targetPackageId ? "Update flights only" : "Create unpublished package"}
+										</span>
+									</span>
+								</span>
+							</label>
+						))}
+					</fieldset>
+					{error && <p role="alert" className="text-destructive">{error}</p>}
+					{save === "conflict" && <p role="alert">The matching packages changed. Nothing was saved. Reload and upload the CSV again to review the new matches.</p>}
+					{save === "unknown" && <p role="alert">We could not confirm the save. Your selection is still here. <a className="underline" target="_blank" rel="noopener noreferrer" href="/packages">Check Packages in a new tab</a> before trying again.</p>}
+					{save === "saved" && <p role="status">Selection saved. <a className="underline" href="/packages">View packages</a></p>}
+					<DialogFooter className="mx-0 mb-0 rounded-lg">
+						<DialogClose render={<Button type="button" variant="outline">{save === "idle" ? "Cancel" : "Close"}</Button>} />
+						{(save === "idle" || save === "saving") && (
+							<Button type="submit" disabled={!ready || save === "saving"}>{save === "saving" ? "Saving…" : "Save selection"}</Button>
+						)}
 					</DialogFooter>
 				</form>
 			</DialogContent>

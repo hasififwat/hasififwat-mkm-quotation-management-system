@@ -32,10 +32,10 @@ export default function BasicDetails({
 			<CardHeader className="gap-1 border-b px-4 pt-5 [.border-b]:bg-muted/35 [.border-b]:pb-5 sm:px-6">
 				<CardTitle className="leading-5 tracking-tight">Basic Details</CardTitle>
 				<CardDescription>
-					Package name, duration, and transportation information.
+					Enter a name, duration and Umrah year. Transportation is optional.
 				</CardDescription>
 			</CardHeader>
-			<CardContent className="grid grid-cols-1 gap-4 p-4 sm:px-6 sm:py-5">
+			<CardContent className="grid grid-cols-1 gap-4 @min-[52rem]:grid-cols-2 p-4 sm:px-6 sm:py-5">
 				<Controller
 					name="name"
 					control={control}
@@ -45,11 +45,12 @@ export default function BasicDetails({
 							<Input
 								{...field}
 								id="name"
+								aria-describedby={fieldState.invalid ? "name-error" : undefined}
 								aria-invalid={fieldState.invalid}
 								placeholder="e.g. UMJ STANDARD 2026"
 								autoComplete="off"
 							/>
-							{fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+							{fieldState.invalid && <FieldError id={`${field.name}-error`} errors={[fieldState.error]} />}
 						</Field>
 					)}
 				/>
@@ -63,11 +64,12 @@ export default function BasicDetails({
 							<Input
 								{...field}
 								id="duration"
+								aria-describedby={fieldState.invalid ? "duration-error" : undefined}
 								aria-invalid={fieldState.invalid}
 								placeholder="e.g. 12 HARI 10 MALAM"
 								autoComplete="off"
 							/>
-							{fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+							{fieldState.invalid && <FieldError id={`${field.name}-error`} errors={[fieldState.error]} />}
 						</Field>
 					)}
 				/>
@@ -84,7 +86,7 @@ export default function BasicDetails({
 								id="year"
 								invalid={fieldState.invalid}
 							/>
-							{fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+							{fieldState.invalid && <FieldError id={`${field.name}-error`} errors={[fieldState.error]} />}
 						</Field>
 					)}
 				/>
@@ -102,17 +104,15 @@ export default function BasicDetails({
 								placeholder="e.g. Flight + Bus"
 								autoComplete="off"
 							/>
-							{fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+							{fieldState.invalid && <FieldError id={`${field.name}-error`} errors={[fieldState.error]} />}
 						</Field>
 					)}
 				/>
 			</CardContent>
 			<CardFooter className="justify-between gap-3 border-t bg-muted/35 px-4 pb-3.5 [.border-t]:pt-3.5 sm:px-6">
-				<Link href="/packages" className="text-sm text-muted-foreground">
-					<Button variant="ghost" type="button">
-						Cancel
-					</Button>
-				</Link>
+				<Button asChild variant="ghost">
+					<Link href="/packages">Cancel</Link>
+				</Button>
 
 				<Button type="button" onClick={goToNextStep}>
 					Next <ChevronRight className="w-4 h-4 ml-2" />

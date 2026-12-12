@@ -13,6 +13,7 @@ import {
 import { cn } from "~/lib/utils";
 
 interface DatePickerProps {
+	id?: string;
 	triggerRef?: React.Ref<HTMLButtonElement>;
 	invalid?: boolean;
 	value?: string; // ISO date string (YYYY-MM-DD)
@@ -22,6 +23,7 @@ interface DatePickerProps {
 }
 
 export function DatePicker({
+	id,
 	value,
 	onChange,
 	triggerRef,
@@ -53,6 +55,7 @@ export function DatePicker({
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
 				<Button
+					id={id}
 					ref={triggerRef}
 					aria-invalid={invalid}
 					type="button"

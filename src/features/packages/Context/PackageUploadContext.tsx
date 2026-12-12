@@ -10,6 +10,7 @@ type PackageUploadContextValue = {
 	roomTemplates: IRoomDetailsApi[];
 	handleFileUpload: (e: React.ChangeEvent<HTMLInputElement> | File) => void;
 	fileName: string | null;
+	uploadError: string | null;
 	packageData: IPackageData[] | null;
 	seasonalPrices: ISeasonalPricing[];
 	setSeasonalPrices: Dispatch<SetStateAction<ISeasonalPricing[]>>;
@@ -26,7 +27,7 @@ export function PackageUploadProvider({
 	children: ReactNode;
 	roomTemplates: IRoomDetailsApi[];
 }) {
-	const { handleFileUpload, fileName, packageData } = useExtractPackage();
+	const { handleFileUpload, fileName, uploadError, packageData } = useExtractPackage();
 	const [seasonalPrices, setSeasonalPrices] = useState<ISeasonalPricing[]>([]);
 
 	const contextValue = useMemo<PackageUploadContextValue>(
@@ -34,11 +35,12 @@ export function PackageUploadProvider({
 			roomTemplates,
 			handleFileUpload,
 			fileName,
+			uploadError,
 			packageData,
 			seasonalPrices,
 			setSeasonalPrices,
 		}),
-		[roomTemplates, handleFileUpload, fileName, packageData, seasonalPrices],
+		[roomTemplates, handleFileUpload, fileName, uploadError, packageData, seasonalPrices],
 	);
 
 	return (

@@ -13,20 +13,21 @@ export default function SavedPackageDetails({ pkg }: { pkg: SavedPackage }) {
 	return (
 		<section aria-label="Saved package" className="@container mb-6 min-w-0 space-y-3 wrap-anywhere text-sm">
 			<div className="flex flex-wrap items-center gap-2">
-				<h1 className="text-xl font-bold tracking-tight md:text-2xl">{pkg.name}</h1>
+				<h2 className="text-xl font-bold tracking-tight md:text-2xl">{pkg.name}</h2>
 				<Badge variant="outline" className={pkg.status === "published" ? "bg-accent text-accent-foreground capitalize" : "capitalize"}>{pkg.status}</Badge>
 			</div>
 			<p className="text-muted-foreground">
 				Season {pkg.season?.trim() || "Not recorded"} · Umrah year {pkg.year} · Source · {sources[pkg.source ?? "manual"]}
 			</p>
-			<details open className="group rounded-xl border bg-card text-card-foreground shadow-(--shadow-card)">
+			<details className="group rounded-xl border bg-card text-card-foreground shadow-(--shadow-card)">
 				<summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-4 py-3 font-semibold hover:bg-surface-raised">
 					Saved rates and flights
 					<ChevronDown aria-hidden className="size-4 shrink-0 group-open:rotate-180" />
 				</summary>
+				<p className="border-t px-4 py-3 text-muted-foreground">Saved when you opened this page. Draft changes appear in Preview.</p>
 				<div className="grid divide-y border-t tabular-nums @3xl:grid-cols-2 @3xl:divide-x @3xl:divide-y-0">
 					<div className="min-w-0 p-4">
-						<h2 className="font-semibold">Room rates per person</h2>
+						<h3 className="font-semibold">Room rates per person</h3>
 						{!pkg.rooms.length && <p className="mt-2 text-muted-foreground">No rooms recorded.</p>}
 						<dl className="mt-1 divide-y">
 							{pkg.rooms.map(room => (
@@ -40,7 +41,7 @@ export default function SavedPackageDetails({ pkg }: { pkg: SavedPackage }) {
 						</dl>
 					</div>
 					<div className="min-w-0 p-4">
-						<h2 className="font-semibold">Linked flights ({pkg.flights.length})</h2>
+						<h3 className="font-semibold">Linked flights ({pkg.flights.length})</h3>
 						{!pkg.flights.length && <p className="mt-2 text-muted-foreground">No linked flights.</p>}
 						<ul className="mt-1 divide-y">
 							{pkg.flights.map(flight => (

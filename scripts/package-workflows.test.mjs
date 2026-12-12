@@ -110,7 +110,7 @@ test("hotel backfill retains a saved type and inserts each missing type only onc
   assert.deepEqual(s.tables.package_hotels, afterFirstRun);
 });
 
-test("signed-in schedule import marks only the matching name, season and year group", async () => {
+test("schedule import preserves file matches but creates and updates by target year", async () => {
   const s = state();
   for (const [name, season, year] of [
     ["MENARA JAM", "PS - DEC", "2027/2028"],
@@ -139,6 +139,7 @@ test("signed-in schedule import marks only the matching name, season and year gr
   const csv = [
     "Month,Season,Package,Departure,Return,Departure Sector,Return Sector,Code",
     "JAN,PS - DEC,UMJ,1-Jan-2028,12-Jan-2028,KUL-JED,JED-KUL,MH",
+    "JAN,MS - NOV,UMJ,1-Jan-2028,12-Jan-2028,KUL-JED,JED-KUL,MH",
     "JAN,PS - DEC,MAWADDAH,2-Jan-2028,13-Jan-2028,KUL-JED,JED-KUL,MH",
   ].join("\n");
   view.render().handleFileUpload(new File([csv], "MFF 2027-2028.csv"));
@@ -146,14 +147,79 @@ test("signed-in schedule import marks only the matching name, season and year gr
 
   const groups = Array.from(view.render().packageData);
   assert.deepEqual(groups.map(group => [group.name, group.season, group.already_exists]), [
-    ["MENARA JAM", "PS - DEC", true], ["MAWADDAH", "PS - DEC", false],
+    ["MENARA JAM", "PS - DEC", true], ["MENARA JAM", "MS - NOV", false], ["MAWADDAH", "PS - DEC", false],
   ]);
-  assert.deepEqual(requests, [["packages:checkExistingPackagesForYear", {
-    year: "2027/2028", packages: [
-      { name: "MENARA JAM", season: "PS - DEC" }, { name: "MAWADDAH", season: "PS - DEC" },
-    ],
-  }]]);
+  assert.deepEqual(requests, ["2027/2028", "2026/2027"].map(year => [
+    "packages:checkExistingPackagesForYear",
+    { year, packages: groups.map(({ name, season }) => ({ name, season })) },
+  ]));
+  const [sourceOnly, targetOnly] = s.tables.packages;
+  assert.deepEqual(groups.map(group => group.targetPackageId), [null, null, targetOnly._id]);
+  const selected = [groups[0], groups[2]].map(({name, season, flights, targetPackageId}) => ({
+    name, season, flights, expectedPackageId: targetPackageId,
+  }));
+  assert(selected.every(group => group.flights[0].year_key === "2027/2028"));
+  const result = await packages.createPackageWithFlight._handler(s.ctx, {
+    payload: { year: "2026/2027", packages: selected },
+  });
+  assert.equal(result.createdCount, 1);
+  assert.equal(result.updatedCount, 1);
+  assert.equal(result.packages[1].packageId, targetOnly._id);
+  assert.notEqual(result.packages[0].packageId, sourceOnly._id);
+  assert.equal(s.tables.packages.at(-1).year, "2026/2027");
+  assert.deepEqual(s.tables.package_flights.map(row => row.package_id), Array.from(result.packages, row => row.packageId));
 });
+
+test("failed target lookup and superseded schedule reads cannot expose selectable groups", async () => {
+  const pending = [];
+  const view = clientModule("src/hooks/useExtractPackage.tsx", {
+    "convex/react": { useConvex: () => ({
+      query: (_, { year }) => year === "2026/2027"
+        ? new Promise((resolve, reject) => pending.push({ resolve, reject })) : Promise.resolve([]),
+    }) },
+    papaparse: {
+      parse(file, { complete }) {
+        const done = complete({ data: [{ month: "JAN", season: "Peak", package: file.name, departure: "1-Jan-2027", return: "8-Jan-2027" }] });
+        pending.at(-1).done = done;
+      },
+    },
+  });
+  const upload = view.render().handleFileUpload;
+  upload(new File([], "old-2025-2026.csv"));
+  upload(new File([], "new-2026-2027.csv"));
+  assert.equal(view.render().packageData, null);
+  assert.equal(pending.length, 2);
+  pending[1].reject(new Error("Target lookup failed"));
+  await pending[1].done;
+  pending[0].resolve([]);
+  await pending[0].done;
+  assert.equal(view.render().packageData, null);
+  assert.match(view.render().uploadError, /Could not check/);
+  upload(new File([], "retry-2026-2027.csv"));
+  pending[2].resolve([]);
+  await pending[2].done;
+  assert.equal(view.render().uploadError, null);
+  assert.equal(view.render().packageData[0].targetPackageId, null);
+});
+
+for (const change of ["appeared", "disappeared", "replaced"]) {
+  test(`schedule target ${change} after review rejects every group before writing`, async () => {
+    const s = state();
+    const year = "2026/2027";
+    const target = { name: "Target", season: "Peak", year };
+    const expectedPackageId = change === "appeared" ? null : await s.ctx.db.insert("packages", target);
+    if (expectedPackageId) await s.ctx.db.delete(expectedPackageId);
+    if (change !== "disappeared") await s.ctx.db.insert("packages", target);
+    const before = structuredClone(s.tables);
+    s.operations.length = 0;
+    await assert.rejects(packages.createPackageWithFlight._handler(s.ctx, { payload: { year, packages: [
+      { name: "Other", expectedPackageId: null, flights: [] },
+      { name: target.name, season: target.season, expectedPackageId, flights: [] },
+    ] } }), error => error.data?.code === "SCHEDULE_TARGET_CHANGED");
+    assert.deepEqual(s.tables, before);
+    assert(!s.operations.some(([op]) => ["insert", "patch", "delete"].includes(op)));
+  });
+}
 
 test("package preview and clipboard use the same occupancy for sync codes and manual room names", () => {
   const rooms = [

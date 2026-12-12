@@ -1,7 +1,7 @@
 "use client";
 
 import { SELECTABLE_UMRAH_YEARS } from "~/domain/umrah-years";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import {
 	Select,
 	SelectContent,
@@ -30,7 +30,7 @@ export function UmrahYearSelect({
 		<Field className="w-full" data-invalid={invalid}>
 			<FieldLabel htmlFor={id}>Umrah Year</FieldLabel>
 			<Select name={name} value={value} onValueChange={onChange}>
-				<SelectTrigger id={id} aria-invalid={invalid}>
+				<SelectTrigger className="w-full" aria-describedby={invalid ? `${id}-error` : undefined} id={id} aria-invalid={invalid}>
 					<SelectValue placeholder="Choose Umrah year" />
 				</SelectTrigger>
 				<SelectContent>
@@ -41,7 +41,6 @@ export function UmrahYearSelect({
 					</SelectGroup>
 				</SelectContent>
 			</Select>
-			<FieldDescription>Select your Umrah year.</FieldDescription>
 		</Field>
 	);
 }
