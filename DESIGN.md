@@ -2,7 +2,7 @@
 
 Staff need to recognize a saved quotation, inspect its allocation, and know whether an action creates a revision. Two quotes can have the same total and different rooms. Keep the reference, client, status, and saved amount together. Keep preview separate from edit and require confirmation for archive.
 
-This is the F1 contract for [#126](https://github.com/hasififwat/hasififwat-mkm-quotation-management-system/issues/126) on `migration/nextjs-upgrade`. The [baseline and replay instructions](docs/evidence/issue-126/F1/README.md) show what shipped. Later proposals have ticket IDs below.
+This contract covers F1 through R1 for [#126](https://github.com/hasififwat/hasififwat-mkm-quotation-management-system/issues/126) on `migration/nextjs-upgrade`. The [baseline and replay instructions](docs/evidence/issue-126/F1/README.md) show the starting point. The [R1 review](docs/evidence/issue-126/R1/README.md) records what other listings can reuse.
 
 ## Color and depth
 
@@ -25,7 +25,7 @@ This is the F1 contract for [#126](https://github.com/hasififwat/hasififwat-mkm-
 | Focus ring | #131d73 | #b5ccff |
 | Active accent and text | #e8ebff, #253ad0 | #26385e, #c4d4ff |
 
-Reserve primary for the main action. Use accent for the active destination. The warm secondary fill is an ordinary control color. Use destructive for errors and destructive actions. Name each status in text. A colored dot alone cannot distinguish an accepted option from a closed one.
+Reserve primary for the main action. Use accent for the active destination and expanded client. Sheets and drawers use the popover fill, foreground, and shadow. The navigation rail keeps its sidebar colors. Pair destructive buttons and badges with the destructive foreground. The warm secondary fill is an ordinary control color. Use destructive for errors and destructive actions. Name each status in text. A colored dot alone cannot distinguish an accepted option from a closed one.
 
 The [root layout](src/app/layout.tsx) applies the saved light or dark theme before paint. Missing, invalid, or inaccessible storage falls back to the system preference. [ThemeProvider](src/features/theme/provider/ThemeProvider.tsx) reads the root class and renders children immediately. The toggle and notifications follow the same theme. See [F2 verification](docs/evidence/issue-126/F2/README.md).
 
@@ -43,14 +43,14 @@ The [root layout](src/app/layout.tsx) applies the saved light or dark theme befo
 
 | Current layout | Width and behavior |
 | --- | --- |
-| Clients | [ListPageLayout](src/components/ui/list-page-layout.tsx) uses 8 px side margins, 16 px from 640 px, then centered 740 px at 1024 px and 1000 px at 1280 px. |
+| Clients | [ListPageLayout](src/components/ui/list-page-layout.tsx) uses 8 px side margins, 16 px from 640 px, then centered 740 px at 1024 px and 1000 px at 1280 px. The directory uses a six-column table at 42 rem of container width. Below that, a full-width identity row precedes four labelled fields across at 28 rem or two across below it. |
 | Quotations and packages | Both listings pair `workspace-page` with `max-w-7xl` for an 80 rem cap. Horizontal padding grows from 16 to 24 to 32 px at 640 and 1024 px. Vertical padding grows from 24 to 32 px at 1024 px. |
-| Both lists | Page actions stack below 768 px. [TableToolbar](src/components/ui/table-toolbar.tsx) switches to a row at 32 rem of **container** width. Narrow tables scroll inside their own wrapper. Some columns sit outside the first phone viewport. |
+| Both lists | Page actions stack below 768 px. [TableToolbar](src/components/ui/table-toolbar.tsx) switches to a row at 32 rem of **container** width. Quotations still scrolls inside its table wrapper. Clients reflows in place. |
 | Builder | Maximum width is 56 rem. Step labels appear at 1024 px. Catalog room cards use one column, two from 640 px, and three from 768 px. |
 
 ## Routes and actions on the base branch
 
-[Page routes](src/app) and [access checks](src/proxy.ts) determine what staff can open. The sidebar links to Packages, Quotations, Clients, Sync Packages, and Flight Audit. The sidebar shows the profile and sign-out action. The sticky header contains the theme toggle. The shell supplies package editor breadcrumbs. Detail pages also own local navigation.
+[Page routes](src/app) and [access checks](src/proxy.ts) determine what staff can open. The sidebar links to Packages, Quotations, Clients, Sync Packages, and Flight Audit. The sidebar shows the profile and sign-out action. The [F3 header](docs/evidence/issue-126/F3/README.md) shows the current destination and theme toggle. Top-level pages hide the Workspace prefix on phones. Nested routes link back to their section. Detail pages retain local navigation. The phone drawer focuses the active destination and returns focus to the trigger on dismissal.
 
 | Route | Actions and conditions to preserve |
 | --- | --- |
@@ -78,6 +78,19 @@ The [root layout](src/app/layout.tsx) applies the saved light or dark theme befo
 
 [The earlier review](https://github.com/hasififwat/hasififwat-mkm-quotation-management-system/issues/101) landed in #102. The [elevation work](https://github.com/hasififwat/hasififwat-mkm-quotation-management-system/issues/124) landed in #125 and supersedes the earlier floating shell. #120, #121, and #122 already cover expansion layout and client recovery. Keep these implementations as the starting point.
 
-F2 follows merged F1. F3 follows F2, then F4, L1, and R1 in order. O4 also becomes eligible after F2. R1 records accepted patterns here before reuse. The Expanded prototype proposes phone cards and one open row per list. The earlier Workspace prototype proposes Overview and a live builder summary. These are design references. Keep workflow changes such as W1 separate from visual work.
+### R1 decision for responsive listings
+
+**Accept the Clients layout for reuse after R1 merges.** The [matched views and browser checks](docs/evidence/issue-126/R1/README.md) found no blocking correction. L2, L3, L4, and D1 can use these patterns. Each feature still owns its data, permissions, and actions.
+
+| Reuse | Reason and limits |
+| --- | --- |
+| One named disclosure and one set of fields per record | Keep the focused button mounted across width changes. Use the accent row and leading rule to tie details to their parent. Start collapsed. Clients opens one row and clears it on query changes. Quotations permits several open rows. |
+| Labelled cards when columns stop fitting | Choose the breakpoint against the space left by the rail and the feature's longest values. Keep scoped headers available when visually hidden. Hide duplicate captions from assistive technology only while equivalent headers remain exposed. Recheck both browser trees for each new layout. |
+| Wrapped identity and grouped details | Keep the name and profile link distinct from expansion. Accept fewer visible records and vertical scrolling so long values, dates, and actions stay in bounds. Keep status text and the saved RM amount together. Put Preview and eligible Edit beside the record they affect. |
+| Shared [choices](src/components/ui/list-choices.tsx) and [list controls](src/components/ui/list-controls.tsx) | Preserve keyboard focus, labelled switches, and a distinct loading, empty, or failed state. A failed inquiry must leave standalone history available. A genuine zero count and an unavailable count mean different things. |
+
+Keep **Open Inquiry** options separate from **Standalone Quotations**. The Expanded prototype combines history, shows a latest reference, and offers Create quote. Keep the directory's phone, count, last quotation date, and client start date. Preserve multi-agent filtering. W1 owns new shortcuts and navigation changes. The earlier Workspace overview and builder summary remain proposals.
+
+L2 must correct the narrow Quotation view where status, amount, and actions sit off screen. Retain Fields, stale warnings, and revision restrictions. Show saved rooms, adjustments, and the total in details. Equal totals can hide different allocations. The pilot does not establish parity for that comparison.
 
 For each change, pair before and after PNGs by route, state, fixture, theme, viewport, scroll position, and keyboard focus. Use 1440×950, 768×1024, and 390×844 at 1× in light and dark. Include both expansion states. Record the tested commit, browser, data setup, exceptions, and relevant checks. Mask account details before capture. Exclude customer data, credentials, and session files. Verify writes in a second view and after reload.
