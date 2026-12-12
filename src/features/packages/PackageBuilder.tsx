@@ -114,6 +114,7 @@ const PackageStepNavigation = ({
 	</Collapsible>
 );
 type PackageBuilderProps = {
+	savedDetails?: React.ReactNode;
 	initialData: IPackageDetailsForm;
 	allPackages: IPackageDetailsForm[];
 };
@@ -121,6 +122,7 @@ type PackageBuilderProps = {
 const PackageBuilder: React.FC<PackageBuilderProps> = ({
 	initialData,
 	allPackages,
+	savedDetails,
 }) => {
 	const [saveState, setSaveState] = useState<SaveState>({ kind: "idle" });
 	const saveStateRef = useRef<SaveState>({ kind: "idle" });
@@ -422,6 +424,7 @@ const PackageBuilder: React.FC<PackageBuilderProps> = ({
 
 	return (
 		<div className="workspace-page max-w-6xl animate-slideIn">
+			{saveState.kind !== "saved" && savedDetails}
 			<div className="@container min-w-0">
 				<div className="grid min-w-0 grid-cols-1 gap-3 @min-[52rem]:grid-cols-[minmax(0,1fr)_14rem] @min-[52rem]:gap-6">
 					<PackageStepNavigation

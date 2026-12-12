@@ -2,6 +2,8 @@
 
 import { api } from "convex/_generated/api";
 import { useQueries } from "convex/react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { Button } from "~/components/ui/button";
 import { Card } from "~/components/ui/card";
@@ -18,7 +20,11 @@ type SourceFilter = (typeof SOURCE_OPTIONS)[number];
 
 export default function FlightAuditPage() {
   const result: SavedFlights | Error | undefined = useQueries(auditQuery).flights;
-  const flights = result instanceof Error ? undefined : result;
+  const packageId = useSearchParams().get("package_id");
+  const flights = useMemo(() => {
+    if (result instanceof Error) return undefined;
+    return packageId ? result?.filter(flight => flight.package_id === packageId) : result;
+  }, [packageId, result]);
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [seasonFilter, setSeasonFilter] = useState("all");
@@ -60,6 +66,12 @@ export default function FlightAuditPage() {
         </Card>
       ) : (
         <>
+          {packageId && (
+            <p className="wrap-anywhere text-sm">
+              Package · {flights?.[0]?.package_name || "Selected package"}{" "}
+              <Link className="font-medium text-primary underline" href="/flights/audit">Show all packages</Link>
+            </p>
+          )}
           <div role="group" aria-label="Filter by source" className="flex flex-wrap gap-2">
             {SOURCE_OPTIONS.map(source => (
               <Button
