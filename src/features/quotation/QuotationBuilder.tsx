@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronLeft, ChevronRight, Plus, Save, Trash2 } from "lucide-react";
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
 	Controller,
 	FormProvider,
@@ -25,7 +25,6 @@ import {
 	CardDescription,
 	CardFooter,
 	CardHeader,
-	CardTitle,
 } from "~/components/ui/card";
 import { Checkbox } from "~/components/ui/checkbox";
 import {
@@ -52,6 +51,7 @@ import { CreateClientModal } from "./components/CreateClientModal";
 import type { ClientsListResult, QuotationPackage } from "./loader-utils";
 import type { QuotationFormInput, QuotationFormValues } from "./schema";
 import { quotationFormSchema } from "./schema";
+import { formatCurrency } from "./utils";
 import { formatStaleFields } from "./stale-labels";
 import { beginRevisionAttempt, finishRevisionAttempt, type RevisionSource, type RevisionSaveSession, type RevisionAttempt } from "./revision-command";
 import { saveRevisionAttempt } from "./save-quotation";
@@ -63,16 +63,16 @@ import { ConvexError } from "convex/values";
 
 type Step = "basic" | "package" | "extras";
 
-const STEPS: { id: Step; label: string }[] = [
-	{ id: "basic", label: "Client Details" },
-	{ id: "package", label: "Package Selection" },
-	{ id: "extras", label: "Add-ons & Discounts" },
+const STEPS: { id: Step; label: string; short: string }[] = [
+	{ id: "basic", label: "Client Details", short: "Client" },
+	{ id: "package", label: "Package Selection", short: "Package" },
+	{ id: "extras", label: "Add-ons & Discounts", short: "Extras" },
 ];
 
 type PackageOption = QuotationPackage;
 
 type QuotationBuilderLoaderData = {
-	initialData: QuotationFormValues | null;
+	initialData: (QuotationFormValues & Pick<RevisionSource, "saved_document">) | null;
 	allPackages: PackageOption[];
 	allClients: ClientsListResult;
 	stale_fields?: string[];
@@ -147,7 +147,7 @@ function HotelSelection({
 				Select the room types to include in the quotation and their respective
 				pax count.
 			</FieldDescription>
-			<FieldGroup className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
+			<FieldGroup className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
 				{displayedRooms.map((room) => {
 					const selectedIndex = fields.findIndex(
 						(f: QuotationFormValues["selected_rooms"][number]) =>
@@ -614,7 +614,7 @@ export default function QuotationBuilder({
 	revisionActor,
 	revisionSource,
 }: {
-	initialData: QuotationFormValues | null;
+	initialData: QuotationBuilderLoaderData["initialData"];
 	initialClientId?: string;
 	allPackages: QuotationBuilderLoaderData["allPackages"];
 	allClients: QuotationBuilderLoaderData["allClients"];
@@ -691,6 +691,15 @@ export default function QuotationBuilder({
 
 	const profile = useQuery(api.profiles.getMyProfile);
 	const [currentStep, setCurrentStep] = useState<Step>("basic");
+	const stepHeading = useRef<HTMLHeadingElement>(null);
+	const previousStep = useRef(currentStep);
+	useEffect(() => {
+		if (previousStep.current === currentStep) return;
+		previousStep.current = currentStep;
+		stepHeading.current?.focus({ preventScroll: true });
+		stepHeading.current?.scrollIntoView({ block: "start" });
+	}, [currentStep]);
+
 	const [inlineClients, setInlineClients] = useState<Record<string, ClientSummary>>(
 		{},
 	);
@@ -912,13 +921,13 @@ export default function QuotationBuilder({
 	};
 
 	return (
-		<div className="workspace-page max-w-4xl space-y-6 animate-slideIn">
+		<div className="workspace-page max-w-7xl space-y-4 wrap-anywhere animate-slideIn [&_:focus]:scroll-my-24">
 			<div className="flex items-center gap-4">
-				<Link href="/quotations" className="text-sm text-muted-foreground">
-					<Button variant="ghost" size="icon">
-						<ChevronLeft className="w-5 h-5" />
-					</Button>
-				</Link>
+				<Button asChild variant="ghost" size="icon">
+					<Link href="/quotations" aria-label="Back to quotations">
+						<ChevronLeft aria-hidden="true" />
+					</Link>
+				</Button>
 				<h2 className="wrap-anywhere text-xl font-bold tracking-tight md:text-2xl">
 					{qid ? "Edit Quotation" : "Create Quotation"}
 				</h2>
@@ -971,42 +980,6 @@ export default function QuotationBuilder({
 			)}
 			{reviewNotice && <p role="status" className="rounded-lg border bg-muted p-4 text-sm">{reviewNotice}</p>}
 
-			{/* Step Navigation Header */}
-			<Card>
-				<CardContent>
-					<div className="flex items-center justify-between">
-						{STEPS.map((step, index) => (
-							<React.Fragment key={step.id}>
-								<button
-									type="button"
-									onClick={() => handleStepClick(step.id)}
-									className={`flex items-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed hover:opacity-80 ${
-										index <= currentStepIndex
-											? "text-primary font-semibold"
-											: "text-muted-foreground"
-									}`}
-								>
-									<div
-										className={`flex items-center justify-center w-8 h-8 rounded-full border-2 transition-colors ${
-											index <= currentStepIndex
-												? "border-primary bg-primary text-primary-foreground"
-												: "border-muted-foreground"
-										}`}
-									>
-										<span className="text-sm">{index + 1}</span>
-									</div>
-									<span className="hidden lg:inline text-sm">{step.label}</span>
-								</button>
-								{index < STEPS.length - 1 && (
-									<Separator
-										className={`flex-1 mx-2 ${index < currentStepIndex ? "bg-primary" : ""}`}
-									/>
-								)}
-							</React.Fragment>
-						))}
-					</div>
-				</CardContent>
-			</Card>
 			{!revisionEnabled && qid && stale_fields.length > 0 && (
 				refreshState.status === "idle" || refreshState.status === "failure" ||
 				refreshState.status === "unavailable" || refreshUnconfirmed
@@ -1130,7 +1103,12 @@ export default function QuotationBuilder({
 
 			<form
 				id="quotation-form"
-				className="mx-auto lg:mx-0"
+				className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_19rem] xl:gap-x-6"
+				onFocus={(event) => {
+					if (event.currentTarget.contains(event.target) && event.target.matches(":focus-visible")) {
+						event.target.scrollIntoView({ block: "nearest" });
+					}
+				}}
 				onSubmit={(event) => {
 					void handleSubmit(onSubmit, (errors) => {
 						if (errors.pic_name || errors.branch || errors.client_id) setCurrentStep("basic");
@@ -1138,20 +1116,41 @@ export default function QuotationBuilder({
 						else if (errors.adds_ons || errors.discounts) setCurrentStep("extras");
 					})(event);
 				}}
-				onKeyDown={(e) => {
-					if (e.key === "Enter") {
-						e.preventDefault();
-						if (currentStep !== "extras") {
-							goNext();
-						}
-					}
-				}}
 			>
-				<fieldset disabled={revisionLocked || isSubmitting} className="min-w-0">
+				<nav aria-label="Quotation steps" className="grid grid-cols-3 rounded-xl border bg-card p-1 shadow-(--shadow-card)">
+					{STEPS.map((step, index) => (
+						<button
+							key={step.id}
+							type="button"
+							aria-current={step.id === currentStep ? "step" : undefined}
+							aria-label={`${index + 1}. ${step.label}`}
+							onClick={() => handleStepClick(step.id)}
+							className="flex min-h-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg px-1 text-xs font-medium text-muted-foreground hover:bg-surface-hover aria-[current=step]:font-semibold aria-[current=step]:bg-accent aria-[current=step]:text-accent-foreground sm:flex-row sm:gap-2 sm:text-sm"
+						>
+							<span className="tabular-nums">{index + 1}</span>
+							<span className="lg:hidden">{step.short}</span>
+							<span className="hidden lg:inline">{step.label}</span>
+						</button>
+					))}
+				</nav>
+				<fieldset
+					disabled={revisionLocked || isSubmitting}
+					className="min-w-0 [&_[role=combobox]]:h-auto [&_[role=combobox]]:min-h-9 [&_[role=combobox]]:whitespace-normal"
+					onKeyDown={(e) => {
+						if (e.key === "Enter") {
+							e.preventDefault();
+							if (currentStep !== "extras") {
+								goNext();
+							}
+						}
+					}}
+				>
 				<FormProvider {...methods}>
 					<Card>
-						<CardHeader>
-							<CardTitle>{STEPS[currentStepIndex].label}</CardTitle>
+						<CardHeader className="max-sm:px-4">
+							<h3 ref={stepHeading} tabIndex={-1} className="scroll-mt-24 rounded-sm text-lg font-semibold">
+								{STEPS[currentStepIndex].label}
+							</h3>
 							<CardDescription>
 								{currentStep === "basic" &&
 									"Enter the client and person in charge details."}
@@ -1161,7 +1160,7 @@ export default function QuotationBuilder({
 									"Add optional items and discounts."}
 							</CardDescription>
 						</CardHeader>
-						<CardContent className="space-y-6">
+						<CardContent className="space-y-6 max-sm:px-4">
 							{/* Step 1: Basic Details */}
 							<div
 								className={
@@ -1283,7 +1282,7 @@ export default function QuotationBuilder({
 									<p className="font-medium">Retained saved selection</p><p>{revisionSource.saved_document.package_snapshot?.name || "Package not recorded"}</p>
 									<p className="text-sm">{revisionSource.saved_document.flight_snapshot ? `${revisionSource.saved_document.flight_snapshot.departure_date} ${revisionSource.saved_document.flight_snapshot.departure_sector} to ${revisionSource.saved_document.flight_snapshot.return_date} ${revisionSource.saved_document.flight_snapshot.return_sector}` : "Flight details not recorded"}</p>
 									{revisionSource.selected_rooms.map((room, index) => <div key={room.source_item_id} className="grid grid-cols-1 gap-3 rounded border p-3 sm:grid-cols-3"><p>{room.room_type}</p><Controller name={`selected_rooms.${index}.price`} control={methods.control} render={({field, fieldState}) => <Field><FieldLabel htmlFor={`saved-price-${index}`}>Price (RM)</FieldLabel><Input id={`saved-price-${index}`} type="number" min="0" step="0.01" value={field.value} onChange={event => field.onChange(event.target.value === "" ? NaN : Number(event.target.value))} />{fieldState.error && <FieldError errors={[fieldState.error]} />}</Field>} /><Controller name={`selected_rooms.${index}.pax`} control={methods.control} render={({field, fieldState}) => <Field><FieldLabel htmlFor={`saved-pax-${index}`}>Passengers</FieldLabel><Input id={`saved-pax-${index}`} type="number" min="1" step="1" value={field.value} onChange={event => field.onChange(event.target.value === "" ? NaN : Number(event.target.value))} />{fieldState.error && <FieldError errors={[fieldState.error]} />}</Field>} /></div>)}
-									<Button type="button" variant="outline" onClick={reviewLatestPackage} disabled={isReviewing}>{isReviewing ? "Loading catalog..." : "Review catalog to replace selection"}</Button>
+									<Button type="button" variant="outline" className="h-auto max-w-full whitespace-normal" onClick={reviewLatestPackage} disabled={isReviewing}>{isReviewing ? "Loading catalog..." : "Review catalog to replace selection"}</Button>
 								</div> : <>
 								<Controller
 									name="package_id"
@@ -1345,7 +1344,7 @@ export default function QuotationBuilder({
 								<FlightSelection selectedPackage={selectedPackage} />
 
 								<HotelSelection selectedPackage={selectedPackage} />
-								{revisionEnabled && <Button type="button" variant="outline" onClick={reviewLatestPackage} disabled={isReviewing}>Review latest catalog</Button>}
+								{revisionEnabled && <Button type="button" variant="outline" className="h-auto max-w-full whitespace-normal" onClick={reviewLatestPackage} disabled={isReviewing}>Review latest catalog</Button>}
 								</>}
 							</div>
 
@@ -1361,12 +1360,12 @@ export default function QuotationBuilder({
 
 
 						<CardFooter
-							className="grid gap-2 border-t lg:flex lg:justify-between lg:gap-6"
+							className="flex flex-wrap justify-between gap-3 border-t max-sm:px-4"
 							onKeyDown={(event) => {
 								if (event.key === "Enter") event.stopPropagation();
 							}}
 						>
-							<div className="flex flex-wrap justify-between gap-2 lg:justify-start">
+							<div className="flex flex-wrap justify-between gap-2 max-lg:w-full">
 								<Button
 									type="button"
 									variant="outline"
@@ -1386,7 +1385,7 @@ export default function QuotationBuilder({
 									<ChevronRight aria-hidden="true" />
 								</Button>
 							</div>
-							<div className="flex flex-wrap justify-between gap-2 lg:justify-start">
+							<div className="flex flex-wrap justify-between gap-2 max-lg:w-full">
 								<Button asChild variant="ghost" className="px-3 lg:px-4">
 									<Link href={qid ? `/quotations/review/${qid}` : "/quotations"}>
 										Cancel
@@ -1435,6 +1434,22 @@ export default function QuotationBuilder({
 					</Card>
 				</FormProvider>
 				</fieldset>
+				<aside aria-label="Quotation summary" className="sticky bottom-0 z-5 self-end rounded-xl border bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-(--shadow-card) xl:col-start-2 xl:row-start-1 xl:row-span-2 xl:top-20 xl:bottom-auto xl:self-start xl:space-y-4 xl:p-5">
+					<div className="hidden space-y-3 xl:block">
+						<h3 className="font-semibold">Quotation summary</h3>
+						<Separator />
+						<p className="text-sm">{clientsById.get(selectedClientId)?.name || "No client selected"}</p>
+						<p className="text-sm text-muted-foreground">
+							{selectionMode === "retain" ? revisionSource?.saved_document.package_snapshot?.name || "Package not recorded" : selectedPackage?.name || "No package selected"}
+						</p>
+					</div>
+					<div className="flex flex-wrap items-center justify-between gap-1 text-sm xl:block xl:space-y-1 xl:rounded-lg xl:bg-accent xl:p-4 xl:text-accent-foreground">
+						<span>{initialData ? "Saved total" : "Total"}</span>
+						<strong className="block tabular-nums xl:text-lg">
+							{initialData ? formatCurrency(initialData.saved_document.total_amount) : "Available after save"}
+						</strong>
+					</div>
+				</aside>
 			</form>
 		</div>
 	);
