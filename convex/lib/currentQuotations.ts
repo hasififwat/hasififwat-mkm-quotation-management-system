@@ -39,6 +39,13 @@ export function currentPage<T extends { _id: string; created_at: string; updated
     remaining = sorted.filter(row => ((row[sortBy].localeCompare(cursor.value) || row._id.localeCompare(cursor.id)) * (direction === "asc" ? 1 : -1)) > 0);
   }
   const page = remaining.slice(0, opts.numItems);
+  const cursorFor = (row: T) => JSON.stringify({ value: row[sortBy], id: row._id, sortBy, direction });
+  const beforePrevious = sorted[sorted.length - remaining.length - opts.numItems - 1];
   const last = page.at(-1);
-  return {page, isDone: remaining.length <= page.length, continueCursor: last ? JSON.stringify({value:last[sortBy],id:last._id,sortBy,direction}) : ""};
+  return {
+    page,
+    isDone: remaining.length <= page.length,
+    previousCursor: beforePrevious ? cursorFor(beforePrevious) : null,
+    continueCursor: last ? cursorFor(last) : "",
+  };
 }
