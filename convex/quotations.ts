@@ -386,6 +386,14 @@ async function compareDuplicates(ctx: Pick<QueryCtx, "db">, group: Doc<"quotatio
 	return { ...comparison, reviewToken: await snapshotRefreshToken(comparison) };
 }
 
+export const countDuplicateGroups = query({
+	args: {},
+	handler: async (ctx) => {
+		await requireQuotationActor(ctx);
+		return (await duplicateGroups(ctx)).length;
+	},
+});
+
 export const findDuplicates = query({
 	args: {},
 	handler: async (ctx) => {

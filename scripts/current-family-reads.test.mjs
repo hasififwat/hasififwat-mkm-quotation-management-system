@@ -145,6 +145,7 @@ test('archive requires auth and release, preserves exact history and source rows
 test('duplicate suggestions keep each legacy reference and saved date with its ID', async () => {
   const { s } = await fixture(2);
   assert.deepEqual(plain(await quotations.findDuplicates._handler(s.ctx, {})), []);
+  assert.equal(await quotations.countDuplicateGroups._handler(s.ctx, {}), 0);
   const source = s.tables.quotations[0];
   for (const [id, sequence, revision, date] of [
     ['legacy-newer', 41, 1, '2026-11-22'],
@@ -157,6 +158,7 @@ test('duplicate suggestions keep each legacy reference and saved date with its I
   }
   const suggestions = await quotations.findDuplicates._handler(s.ctx, {});
   assert.equal(suggestions.length, 1);
+  assert.equal(await quotations.countDuplicateGroups._handler(s.ctx, {}), suggestions.length);
   assert.deepEqual(plain(suggestions[0]).candidates.map(({ id, reference, createdAt }) => ({ id, reference, createdAt })), [
     { id: 'legacy-newer', reference: '1448H-0041-R1', createdAt: '2026-11-22' },
     { id: 'legacy-older', reference: '1448H-0042', createdAt: '2026-11-21' },
@@ -232,6 +234,7 @@ test('all changed public readers authenticate before database access', async () 
   for (const [handler, args] of [
     [quotations.list, {}], [quotations.count, {}],
     [quotations.listPaginated, { paginationOpts: { cursor: null, numItems: 10 } }],
+    [quotations.countDuplicateGroups, {}],
     [quotations.findDuplicates, {}], [clients.listWithStats, {}],
     [clients.listWithStatsPaginated, { paginationOpts: { cursor: null, numItems: 10 } }],
     [clients.getWithQuotations, { client_id: 'client:1' }], [packages.listWithQuotationCounts, {}],
