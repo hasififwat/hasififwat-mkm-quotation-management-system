@@ -87,10 +87,16 @@ export const updateFlight = mutation({
 });
 
 export const deleteFlight = mutation({
-  args: { id: v.id("package_flights") },
+  args: { id: v.id("package_flights"), expected_edit_token: v.optional(v.string()) },
   handler: async (ctx, args) => {
     await requireFlightAccess(ctx);
     const flight = await ctx.db.get(args.id);
+    if (args.expected_edit_token !== undefined && (!flight || flightEditToken(flight) !== args.expected_edit_token)) {
+      throw new ConvexError({
+        code: "FLIGHT_SYNC_CONFLICT",
+        message: "This flight changed after Review. Review the retained files again before applying.",
+      });
+    }
     if (!flight) return;
     const rooms = await ctx.db.query("package_rooms")
       .withIndex("by_package_id", q => q.eq("package_id", flight.package_id)).collect();
@@ -165,5 +171,19 @@ export const listAll = query({
         source:           f.source ?? "manual",
       };
     });
+  },
+});
+
+export const linkedFlightIds = query({
+  args: { packageIds: v.array(v.id("packages")) },
+  handler: async (ctx, { packageIds }) => {
+    await requireFlightAccess(ctx);
+    const linked = new Set<string>();
+    for (const id of new Set(packageIds)) {
+      const quotations = ctx.db.query("quotations")
+        .withIndex("by_package_id", q => q.eq("package_id", id));
+      for (const quotation of await quotations.collect()) linked.add(quotation.flight_id);
+    }
+    return [...linked];
   },
 });

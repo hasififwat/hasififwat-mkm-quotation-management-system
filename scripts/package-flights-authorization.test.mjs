@@ -10,6 +10,7 @@ const args = {
   promoteToSync: { ids: ["flight:1"] },
   count: {},
   listAll: {},
+  linkedFlightIds: { packageIds: ["package:1"] },
 };
 const publicHandlers = Object.entries(flights).filter(([, handler]) =>
   handler && (handler.isQuery || handler.isMutation) && typeof handler._handler === "function",
@@ -123,4 +124,15 @@ test("CSV flight tokens are scoped to flight identity and exclude package-only e
   await s.ctx.db.patch("package:1", { name: "Updated package", source: "sync" });
   await flights.updateFlight._handler(s.ctx, { ...args.updateFlight, expected_edit_token: reviewed.editToken });
   assert.equal(s.tables.package_flights[0].departure_sector, "KUL-MED");
+});
+
+test("a reviewed removal cannot delete a flight edited after preview", async () => {
+  const s = fixture();
+  const [, flight] = await flights.listAll._handler(s.ctx, {});
+  await s.ctx.db.patch(flight._id, {departure_sector: "MANUAL"});
+  const before = structuredClone(s.tables);
+  await assert.rejects(flights.deleteFlight._handler(s.ctx, {
+    id: flight._id, expected_edit_token: flight.editToken,
+  }), error => error.data?.code === "FLIGHT_SYNC_CONFLICT");
+  assert.deepEqual(s.tables, before);
 });
