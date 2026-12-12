@@ -1,8 +1,16 @@
 # B7 review before save
 
-Tested `7b62ff194b75f6de96e9b74e197c4b1f4b350a54` on [B6 #152](https://github.com/hasififwat/hasififwat-mkm-quotation-management-system/pull/152), merged at `15cbf086e84751f57e19a6ebbb3a374e8472fa89`.
+Initially tested `7b62ff194b75f6de96e9b74e197c4b1f4b350a54` on [B6 #152](https://github.com/hasififwat/hasififwat-mkm-quotation-management-system/pull/152), merged at `15cbf086e84751f57e19a6ebbb3a374e8472fa89`.
 
 [QuotationBuilder](../../../../src/features/quotation/QuotationBuilder.tsx) keeps Review optional. Staff can still save from Extras on create and from any editing step. Review reads the mounted fields and the selected catalog or retained snapshot. Each Edit button returns to its section. The existing summary supplies the total. Only Save enters the submission path.
+
+## Inline client validation follow-up
+
+Tested `4692fe61809ab8511ccd06c401fc73b999a22b8c` against `6a30a0785d3a4edfc0a48afd025a8f50e583dc8d`. React delivers the dialog's invalid events to the builder through the component tree. Cancelling them suppressed required-field feedback in the separate client form. The builder now checks the input's form owner before cancelling. Only Package can fall back to its package selector.
+
+Chromium and WebKit produced the same results. With both fields blank, Create Client focused Name after the fix. With a name and no phone it focused Phone. Before the fix both events were cancelled and neither field received focus. Afterward all invalid events were uncancelled. The dialog stayed open, Client Details remained active, the populated draft matched, and neither client nor quotation endpoints received a POST. The quotation dumps matched through cancellation.
+
+A disposable edit page supplied a second Quad row with a distinct item ID, two passengers and RM 123.45 per passenger. Both engines reported duplicate keys on the old build. Using row position for this read-only list kept both rows visible without warnings. The injection was removed before the full replay. All 12 B7 captures matched the existing PNGs byte for byte after repeating the Extras run to check two desktop differences. The checks and save results below passed again.
 
 ## Evidence
 
@@ -56,3 +64,19 @@ node "$c" dump "$r/end.json"
 Run [B5 step 6](../B5/README.md#replay) with `inquiries,revision-http-boundary,revision-invariants` appended inside the focused test braces. Stop the owned Next process and run `node "$c" stop`.
 
 The repeat run left the post-save dump unchanged. Cleanup removed private state and closed all three ports.
+
+### Reproduce the follow-up
+
+Use the same setup with `6a30a078` as the snapshot source instead of B6. Prepare the patched replay above using the latest evidence. Leave the old builder in place initially. Run `node review.mjs check before-fix` in the run directory. This mode asserts the regression in both engines.
+
+For the repeated-room check, run this from the fixed checkout. Change only the disposable edit page.
+
+```sh
+edit='src/app/(protected)/quotations/edit/[qid]/page.tsx'
+sed '/const { stale_fields,/i\
+  initialData.selected_rooms.push({ ...initialData.selected_rooms[0], source_item_id: "fixture-second-room", pax: 2, price: 123.45 });
+' "$edit" > "$r/source/$edit"
+(cd "$r" && node review.mjs check rooms-before)
+```
+
+Stop Next, copy the fixed builder and repeat install as above. Restart Next and run `node review.mjs check rooms-after` in the run directory. Restore the snapshot page with `cp "$edit" "$r/source/$edit"` from the checkout. Run the regular checks and writes above, skipping the B6 baseline comparison. The standard check includes the fixed modal assertions. Use `node review.mjs check modal` to run just those assertions. Compare the new captures to `B7/after` and clean up as above.
