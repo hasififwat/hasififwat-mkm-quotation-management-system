@@ -1,0 +1,35 @@
+"use client";
+
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { Card } from "~/components/ui/card";
+import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from "~/components/ui/drawer";
+import { FieldError } from "~/components/ui/field";
+import { Input } from "~/components/ui/input";
+import { Select, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "~/components/ui/sheet";
+
+export default function Controls() {
+  return (
+    <Card className="mx-auto my-8 max-w-sm px-6">
+      <Badge variant="destructive">Unavailable</Badge>
+      <div className="grid gap-2">
+        <label htmlFor="client">Client</label>
+        <Input id="client" aria-invalid="true" aria-describedby="error" />
+        <FieldError id="error">Client is required</FieldError>
+      </div>
+      <Select>
+        <SelectTrigger aria-label="Branch"><SelectValue placeholder="Choose branch" /></SelectTrigger>
+      </Select>
+      <Button variant="destructive">Archive</Button>
+      <Sheet>
+        <SheetTrigger asChild><Button variant="outline">Open sheet</Button></SheetTrigger>
+        <SheetContent><SheetTitle className="p-5">Details</SheetTitle></SheetContent>
+      </Sheet>
+      <Drawer>
+        <DrawerTrigger asChild><Button variant="outline">Open drawer</Button></DrawerTrigger>
+        <DrawerContent><DrawerTitle className="p-5">Details</DrawerTitle></DrawerContent>
+      </Drawer>
+    </Card>
+  );
+}

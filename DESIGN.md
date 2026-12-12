@@ -21,19 +21,20 @@ This is the F1 contract for [#126](https://github.com/hasififwat/hasififwat-mkm-
 | Cobalt primary fill and text on fill | #253ad0, #ffffff | #7396ff, #0e183b |
 | Foreground and muted foreground | #17252e, #4b5e6b | #e8eff3, #aabac5 |
 | Border and input boundary | #d8e1e7, #7a8c99 | #2a3c4a, #687f8e |
+| Destructive fill or error text, and text on fill | #b4232c, #ffffff | #ffaaa9, #380d14 |
 | Focus ring | #131d73 | #b5ccff |
 | Active accent and text | #e8ebff, #253ad0 | #26385e, #c4d4ff |
 
 Reserve primary for the main action. Use accent for the active destination. The warm secondary fill is an ordinary control color. Use destructive for errors and destructive actions. Name each status in text. A colored dot alone cannot distinguish an accepted option from a closed one.
 
-[ThemeProvider](src/features/theme/provider/ThemeProvider.tsx) waits for mount, then reads stored `theme` or the system preference. It toggles `.dark` on the document root. A settled screenshot cannot verify the first paint. F2 covers #98.
+The [root layout](src/app/layout.tsx) applies the saved light or dark theme before paint. Missing, invalid, or inaccessible storage falls back to the system preference. [ThemeProvider](src/features/theme/provider/ThemeProvider.tsx) reads the root class and renders children immediately. The toggle and notifications follow the same theme. See [F2 verification](docs/evidence/issue-126/F2/README.md).
 
 ## Type, spacing, and focus
 
 - [Root layout](src/app/layout.tsx) loads Latin Inter through `next/font` and `--font-inter` with a system fallback. Page titles use bold, tight 20 px text at small widths and 24 px from `md`. Descriptions move from 12 to 14 px. Tables and buttons use 14 px. Inputs start at 16 px and use 14 px from `md`. Use tabular figures for comparable counts and amounts.
 - Use the 4 px spacing scale. Allow 8 to 12 px between controls, 16 px inside toolbars, and 16 to 24 px between list sections. Default buttons and inputs are 36 px high. Keep long labels and actions reachable when they wrap.
 - At a 16 px root, `--radius` is 10 px. Small, medium, large, XL, and 2XL radii are 6, 8, 10, 14, and 18 px. Controls use medium, cards and dialogs XL, and the desktop workspace 2XL.
-- The default keyboard outline is 2 px with a 2 px offset. Inputs use a ring-colored border and 3 px translucent ring. Preserve visible focus inside scroll containers. Give icon buttons accessible names. Expansion buttons expose `aria-expanded` and keep focus when details open. Check Enter and Space, dismissal, and focus return for overlays.
+- The default keyboard outline is 2 px with a 2 px offset. Shared inputs use a 3 px focus ring at 75% opacity. Invalid fields keep their destructive border inside the ring. Preserve visible focus inside scroll containers. Give icon buttons accessible names. Expansion buttons expose `aria-expanded` and keep focus when details open. Check Enter and Space, dismissal, and focus return for overlays.
 - Reuse [shared controls](src/components/ui) for buttons, fields, inputs, selects, badges, cards, dialogs, popovers, menus, sheets, and skeletons. Keep loading, zero results, validation, and read failure distinct. An unavailable total must never display as zero.
 
 ## Responsive layout
