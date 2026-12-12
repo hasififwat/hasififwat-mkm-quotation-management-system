@@ -468,7 +468,7 @@ export default function InquiryComparison({ clientId }: { clientId: Id<"clients"
   /> : null;
 
   return <section ref={workspace} aria-labelledby="inquiry-timeline-heading"
-    className={cn("grid min-w-0 gap-4", splitPane && "grid-cols-[minmax(0,2fr)_minmax(0,3fr)]")}>
+    className={cn("grid min-w-0 gap-4 [&_:is(a,button)]:scroll-mt-24", splitPane && "grid-cols-[minmax(0,2fr)_minmax(0,3fr)]")}>
     <Card className="min-w-0 gap-4 py-4 sm:py-5">
       <CardHeader className="gap-1 px-4 sm:px-5">
         <h2 id="inquiry-timeline-heading" className="text-lg font-semibold tracking-tight">Inquiry Timeline</h2>
@@ -500,7 +500,7 @@ export default function InquiryComparison({ clientId }: { clientId: Id<"clients"
                     aria-pressed={splitPane ? isSelected : undefined}
                     aria-controls={isSelected ? `${id}-details` : undefined}
                     aria-describedby={`${id}-summary`}
-                    className="flex min-w-0 scroll-mt-24 cursor-pointer items-start gap-1.5 text-left after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring sm:gap-2"
+                    className="flex min-w-0 cursor-pointer items-start gap-1.5 text-left after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring sm:gap-2"
                     onClick={() => setSelectedInquiryId(!splitPane && isSelected ? null : inquiry.id)}>
                     <Calendar aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 space-y-1">

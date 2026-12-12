@@ -66,7 +66,7 @@ export default function ClientDetailPage({ client }: { client: ClientDetail }) {
 			<nav aria-label="Breadcrumb">
 				<ol className="flex items-center gap-2.5 text-sm">
 					<li className="shrink-0">
-						<Link href="/clients" className="inline-flex items-center gap-2 rounded-sm text-muted-foreground hover:text-primary">
+						<Link href="/clients" className="inline-flex scroll-mt-24 items-center gap-2 rounded-sm text-muted-foreground hover:text-primary">
 							<ArrowLeft aria-hidden="true" className="size-4" />
 							Clients
 						</Link>
@@ -92,7 +92,7 @@ export default function ClientDetailPage({ client }: { client: ClientDetail }) {
 							)}
 						</div>
 					</div>
-					<Button asChild className="w-full @lg:w-auto">
+					<Button asChild className="w-full scroll-mt-24 @lg:w-auto">
 						<Link href={createQuotationHref}>
 							<Plus aria-hidden="true" className="size-4" />
 							Create Quotation
@@ -102,7 +102,7 @@ export default function ClientDetailPage({ client }: { client: ClientDetail }) {
 				<Card className="py-0 @min-[40rem]:py-3">
 					<dl className="grid grid-cols-1 divide-y divide-border @min-[40rem]:grid-cols-3 @min-[40rem]:divide-x @min-[40rem]:divide-y-0">
 						{metrics.map(({ label, icon: Icon, value }) => (
-							<div key={label} className="relative flex min-w-0 flex-wrap items-center justify-between gap-x-3 py-3 @min-[40rem]:block pr-4 pl-13 @min-[40rem]:py-1 @min-[40rem]:pr-5 @min-[40rem]:pl-14">
+							<div key={label} className="relative flex min-w-0 flex-wrap items-center justify-between gap-x-3 py-3 pr-4 pl-13 @min-[40rem]:block @min-[40rem]:py-1 @min-[40rem]:pr-5 @min-[40rem]:pl-14">
 								<dt className="text-xs text-muted-foreground">
 									<Icon aria-hidden="true" className="absolute top-1/2 left-4 size-5 -translate-y-1/2 @min-[40rem]:left-5" />
 									{label}
@@ -129,7 +129,7 @@ export default function ClientDetailPage({ client }: { client: ClientDetail }) {
 							</Button>
 						</div>
 					) : (
-						<ol role="list" className="@container space-y-3">
+						<ol role="list" className="@container space-y-3 [&_a]:scroll-mt-24">
 							{standaloneQuotations.map(quotation => (
 								<li key={quotation.id}>
 									<ClientExpandedQuotations items={[{ ...quotation, kind: "standalone", canEdit: true }]} />
@@ -140,9 +140,9 @@ export default function ClientDetailPage({ client }: { client: ClientDetail }) {
 				</CardContent>
 			</Card>}
 			<Collapsible asChild>
-				<Card className="gap-0 py-0">
+				<Card className="gap-0 py-0 [&_a]:scroll-mt-24">
 					<h2>
-						<CollapsibleTrigger className="group flex w-full scroll-mt-20 data-[state=open]:bg-accent cursor-pointer items-center gap-3 rounded-xl px-4 py-4 text-left hover:bg-surface-hover sm:px-5">
+						<CollapsibleTrigger className="group flex w-full scroll-mt-24 data-[state=open]:bg-accent cursor-pointer items-center gap-3 rounded-xl px-4 py-4 text-left hover:bg-surface-hover sm:px-5">
 							<span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/50 text-muted-foreground">
 								<History aria-hidden="true" className="size-4" />
 							</span>
