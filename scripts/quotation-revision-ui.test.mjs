@@ -134,6 +134,7 @@ test('uncertain save survives expired authentication and resumes the exact origi
   state = finishRevisionAttempt(state.attempt,await saveRevisionAttempt(state.attempt,request),true);
   assert.equal(state.kind,'uncertain');
   assert.equal(state.attempt.body,original.body);
+  assert.equal(state.reauthenticate,true);
   assert.match(state.message,/original editor/);
   state = finishRevisionAttempt(state.attempt,await saveRevisionAttempt(state.attempt,request),true);
   assert.equal(state.kind,'saved');

@@ -70,7 +70,7 @@ export async function saveRevisionAttempt(
 		if (!response.ok) {
 			const code = body && typeof body === "object" && "code" in body ? body.code : null;
 			return {kind: "rejected", message: response.status === 401
-				? "Your session expired. Your entries are kept on this page. Sign in in another tab, then save again."
+				? "Your session expired. Your entries are kept on this page. Sign in here as the original editor, then save again."
 				: code === "QUOTATION_STALE_EDITOR" ? "A newer revision exists. Your entries are kept on this page and were not saved. View the current revision before reconciling your draft."
 				: code === "QUOTATION_SELECTION_CONFLICT" ? "The catalog selection changed. Your entries are kept on this page and were not saved. Review the latest package before replacing the selection."
 				: code === "INQUIRY_DESTINATION_CHANGED" ? "The Inquiry destination changed. Your draft is kept. Review the destination before saving."
