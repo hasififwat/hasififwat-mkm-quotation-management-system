@@ -1,12 +1,13 @@
 "use client";
 
 import { useAuthActions } from "@convex-dev/auth/react";
-import { ChevronRight, FileText, Home, LogOut, Menu, Package, Plane, RefreshCw, Users } from "lucide-react";
+import type { api } from "convex/_generated/api";
+import type { FunctionReturnType } from "convex/server";
+import { ChevronRight, FileText, Home, LogOut, Package, Plane, RefreshCw, Users } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Button } from "~/components/ui/button";
-import { Separator } from "~/components/ui/separator";
 import {
 	Sidebar,
 	SidebarContent,
@@ -26,11 +27,6 @@ import {
 import { ThemeToggle } from "~/features/theme/components/ThemeToggle";
 
 const menuItems = [
-	// {
-	//   title: "Dashboard",
-	//   icon: Home,
-	//   url: "/dashboard",
-	// },
 	{
 		title: "Packages",
 		icon: Package,
@@ -72,9 +68,8 @@ const SidebarNavLink = ({
 				asChild
 				isActive={current !== undefined}
 				className="h-9 gap-3 px-3 font-medium transition-colors [&>svg]:text-muted-foreground hover:[&>svg]:text-sidebar-accent-foreground focus-visible:bg-sidebar-accent focus-visible:text-sidebar-accent-foreground focus-visible:[&>svg]:text-sidebar-accent-foreground data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground data-[active=true]:shadow-xs data-[active=true]:[&>svg]:text-sidebar-accent-foreground"
-				onClick={() => isMobile && setOpenMobile(false)}
 			>
-				<Link href={item.url} aria-current={current}>
+				<Link href={item.url} aria-current={current} onNavigate={() => isMobile && setOpenMobile(false)}>
 					<item.icon className="size-4" />
 					<span>{item.title}</span>
 				</Link>
@@ -83,32 +78,34 @@ const SidebarNavLink = ({
 	);
 };
 
+const childPages = [
+	{ path: /^\/clients\/create$/, title: "New Client" },
+	{ path: /^\/packages\/create$/, title: "Create Package", heading: true },
+	{ path: /^\/packages\/edit\/[^/]+$/, title: "Edit Package", heading: true },
+	{ path: /^\/packages\/create-from-schedule$/, title: "Import from Schedule" },
+	{ path: /^\/packages\/stats$/, title: "Package Usage" },
+	{ path: /^\/quotations\/create$/, title: "Create Quotation" },
+	{ path: /^\/quotations\/edit\/[^/]+$/, title: "Edit Quotation" },
+	{ path: /^\/quotations\/duplicates$/, title: "Duplicates" },
+];
+
 interface SidebarLayoutProps {
 	children: ReactNode;
-	title?: string;
-	profile?: any; // ✅ Add profile prop (you can replace 'any' with your actual profile type)
+	profile: FunctionReturnType<typeof api.profiles.getMyProfile> | undefined;
 }
 
-export function SidebarLayout({
-	children,
-	title,
-	profile,
-}: SidebarLayoutProps) {
+export function SidebarLayout({ children, profile }: SidebarLayoutProps) {
 	const { signOut } = useAuthActions();
 	const router = useRouter();
 	const pathname = usePathname();
-	let activeMenuUrl = "";
-	for (const { url } of menuItems) {
-		if (url.length > activeMenuUrl.length && (pathname === url || pathname.startsWith(`${url}/`))) {
-			activeMenuUrl = url;
-		}
+	let active: (typeof menuItems)[number] | undefined;
+	for (const item of menuItems) {
+		if (active && item.url.length <= active.url.length) continue;
+		if (pathname === item.url || pathname.startsWith(`${item.url}/`)) active = item;
 	}
-	const packageEditorTitle =
-		pathname === "/packages/create"
-			? "Create Package"
-			: /^\/packages\/edit\/[^/]+$/.test(pathname)
-				? "Edit Package"
-				: null;
+	const child = childPages.find(({ path }) => path.test(pathname));
+	const title = child?.title ?? (active?.url === pathname ? active.title : undefined);
+	const Title = child?.heading ? "h1" : "span";
 
 	const handleSignOut = async () => {
 		await signOut();
@@ -138,15 +135,17 @@ export function SidebarLayout({
 							Navigation
 						</SidebarGroupLabel>
 						<SidebarGroupContent>
-							<SidebarMenu>
-								{menuItems.map((item) => (
-									<SidebarNavLink
-										key={item.title}
-										item={item}
-										current={item.url === activeMenuUrl ? (pathname === item.url ? "page" : "location") : undefined}
-									/>
-								))}
-							</SidebarMenu>
+							<nav aria-label="Workspace">
+								<SidebarMenu>
+									{menuItems.map((item) => (
+										<SidebarNavLink
+											key={item.title}
+											item={item}
+											current={item === active ? (pathname === item.url ? "page" : "location") : undefined}
+										/>
+									))}
+								</SidebarMenu>
+							</nav>
 						</SidebarGroupContent>
 					</SidebarGroup>
 				</SidebarContent>
@@ -175,7 +174,7 @@ export function SidebarLayout({
 							variant="ghost"
 							size="sm"
 							onClick={handleSignOut}
-							className="w-full justify-start gap-3 px-3 hover:bg-surface-hover hover:text-sidebar-foreground has-[>svg]:px-3 dark:hover:bg-surface-hover"
+							className="h-9 w-full justify-start gap-3 px-3 hover:bg-surface-hover hover:text-sidebar-foreground has-[>svg]:px-3 dark:hover:bg-surface-hover"
 						>
 							<LogOut className="size-4 text-muted-foreground" />
 							Sign Out
@@ -185,38 +184,30 @@ export function SidebarLayout({
 			</Sidebar>
 			<SidebarInset className="print:m-0 print:overflow-visible print:rounded-none print:bg-background print:shadow-none print:ring-0">
 				<header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-3 border-b border-border/50 bg-surface/85 px-4 backdrop-blur-sm sm:gap-4 sm:px-6 md:h-16 print:hidden">
-					<SidebarTrigger className="size-10">
-						<Menu className="size-5" />
-					</SidebarTrigger>
-					{packageEditorTitle ? (
-						<>
-							<Separator orientation="vertical" className="hidden data-[orientation=vertical]:h-4 sm:block" />
-							<nav aria-label="Breadcrumb" className="min-w-0 flex-1">
-								<ol className="flex items-center gap-1">
-									<li className="shrink-0">
-										<Button
-											asChild
-											variant="ghost"
-											size="sm"
-											className="px-2 text-muted-foreground max-[360px]:px-1 max-[360px]:text-xs"
-										>
-											<Link href="/packages">Packages</Link>
-										</Button>
+					<SidebarTrigger className="size-10" />
+					<div className="min-w-0 flex-1">
+						{active && title && (
+							<nav aria-label="Breadcrumb">
+								<ol className="flex items-center gap-1 text-sm max-[360px]:text-xs">
+									<li className={child ? "shrink-0" : "hidden md:block"}>
+										{child ? (
+											<Button asChild variant="ghost" size="sm" className="px-2 text-muted-foreground max-[360px]:px-1 max-[360px]:text-xs">
+												<Link href={active.url}>{active.title}</Link>
+											</Button>
+										) : (
+											<span className="text-muted-foreground">Workspace</span>
+										)}
 									</li>
 									<li className="flex min-w-0 items-center gap-1">
-										<ChevronRight aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
-										<h1 aria-current="page" className="min-w-0 wrap-anywhere text-sm leading-tight font-semibold max-[360px]:text-xs">
-											{packageEditorTitle}
-										</h1>
+										<ChevronRight aria-hidden="true" className={`size-3 shrink-0 text-muted-foreground ${child ? "" : "hidden md:block"}`} />
+										<Title aria-current="page" className="min-w-0 wrap-anywhere leading-tight font-semibold">
+											{title}
+										</Title>
 									</li>
 								</ol>
 							</nav>
-						</>
-					) : (
-						<div className="flex-1">
-							{title && <h1 className="text-lg font-semibold">{title}</h1>}
-						</div>
-					)}
+						)}
+					</div>
 					<ThemeToggle />
 				</header>
 				<div className="grid w-full grid-cols-12">{children}</div>
