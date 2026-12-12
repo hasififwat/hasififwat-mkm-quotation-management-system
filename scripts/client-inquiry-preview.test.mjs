@@ -82,7 +82,7 @@ function elements(element) {
 
 function textContent(element) {
   if (Array.isArray(element)) return element.map(textContent).join("");
-  if (typeof element === "string") return element;
+  if (typeof element === "string" || typeof element === "number") return String(element);
   if (!element) return "";
   return textContent(typeof element.type === "function" ? element.type(element.props) : element.props?.children);
 }
@@ -227,8 +227,11 @@ test("the Clients listing keeps all six columns and client metadata in their ded
   const body = nodes.find(node => node.type === "tbody");
   const cells = elements(body).filter(node => node.type === "th" || node.type === "td");
   assert.equal(cells.length, 6);
-  assert.equal(textContent(cells[1]), "Fixture ClientView client and history");
-  assert.deepEqual([cells[2], cells[4], cells[5]].map(textContent), ["0123456789", "02/12/2026", "01/12/2026"]);
+  assert.equal(elements(cells[1]).find(node => node.props?.href).props["aria-label"], "View client and history for Fixture Client");
+  assert.equal(cells[3].props["aria-label"], "2 current quotations");
+  assert.deepEqual(cells.slice(2).map(cell => Array.from(cell.props.children, textContent)), [
+    ["Phone", "0123456789"], ["Quotations", "2"], ["Last quotation", "02/12/2026"], ["Client since", "01/12/2026"],
+  ]);
   assert.deepEqual([cells[4], cells[5]].map(cell => elements(cell).find(node => node.type === "time").props.dateTime), [
     "2026-12-02", "2026-12-01",
   ]);
