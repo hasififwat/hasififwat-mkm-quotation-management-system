@@ -64,18 +64,13 @@ export function SearchableDropdown({
 	);
 
 	const [open, setOpen] = React.useState(false);
-	const [value, setValue] = React.useState(() => normalizeValue(propValue));
-
-	React.useEffect(() => {
-		setValue(normalizeValue(propValue));
-	}, [propValue, normalizeValue]);
+	const value = normalizeValue(propValue);
 
 	const selectedOption = options.find(
 		(option) => normalizeValue(getOptionValue(option)) === value,
 	);
 
 	const onSelect = (selectedValue: string) => {
-		setValue(selectedValue);
 		if (handleSelect) {
 			const matchedOption = options.find(
 				(option) => normalizeValue(getOptionValue(option)) === selectedValue,
@@ -115,7 +110,11 @@ export function SearchableDropdown({
 						disabled={disabled}
 					/>
 					<CommandList>
-						<CommandEmpty>No options found.</CommandEmpty>
+						<CommandEmpty>
+							<span role="option" aria-disabled="true" aria-selected="false">
+								No options found.
+							</span>
+						</CommandEmpty>
 						<CommandGroup>
 							{options.map((option) => (
 								<CommandItem

@@ -27,6 +27,7 @@ import {
 	CardFooter,
 	CardHeader,
 } from "~/components/ui/card";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Checkbox } from "~/components/ui/checkbox";
 import {
 	Field,
@@ -158,7 +159,7 @@ function HotelSelection({
 
 					return (
 						<Card
-							key={room.room_type}
+							key={`${selectedPackage._id}-${room.room_type}`}
 							className={`
                 relative flex min-w-0 flex-col gap-4 rounded-lg border-2 p-4 wrap-anywhere cursor-pointer transition-all
                 sm:supports-[grid-template-rows:subgrid]:grid
@@ -580,22 +581,33 @@ function FlightSelection({
 					<Select
 						name={field.name}
 						value={field.value}
+						disabled={!selectedPackage.flights.length}
 						onValueChange={field.onChange}
 					>
-						<SelectTrigger id="flight_id" aria-invalid={fieldState.invalid}>
-							<SelectValue placeholder="Select" />
+						<SelectTrigger
+							id="flight_id"
+							ref={field.ref}
+							className="w-full data-[size=default]:h-auto min-h-9 whitespace-normal text-left wrap-anywhere"
+							aria-invalid={fieldState.invalid}
+							aria-describedby={fieldState.invalid ? "flight-error" : undefined}
+						>
+							<SelectValue placeholder={selectedPackage.flights.length ? "Select a flight" : "No flights available"} />
 						</SelectTrigger>
-						<SelectContent>
+						<SelectContent position="popper" className="w-(--radix-select-trigger-width) wrap-anywhere">
 							{selectedPackage.flights?.map((flight) => (
 								<SelectItem key={String(flight._id)} value={String(flight._id)}>
-									{flight.departure_date} ({flight.departure_sector} ) -{" "}
-									{flight.return_date} ({flight.return_sector})
+									{flight.flight && `${flight.flight} · `}
+									{flight.departure_date} ({flight.departure_sector}) to {flight.return_date} ({flight.return_sector})
 								</SelectItem>
 							))}
 						</SelectContent>
 					</Select>
 
-					{fieldState.invalid && <FieldError errors={[fieldState.error]} />}
+					{fieldState.invalid && (
+						<FieldError id="flight-error">
+							{selectedPackage.flights.length ? fieldState.error?.message : "Choose a package with an available flight."}
+						</FieldError>
+					)}
 				</Field>
 			)}
 		/>
@@ -631,8 +643,13 @@ export default function QuotationBuilder({
 	const [revisionSession, setRevisionSession] = useState<RevisionSaveSession>({kind: "editing"});
 	const revisionFlight = useRef(false);
 	const [selectionMode, setSelectionMode] = useState<"retain" | "replace">(revisionSource ? "retain" : "replace");
-	const [catalogReview, setCatalogReview] = useState<QuotationPackage[] | null>(null);
-	const [reviewPackageId, setReviewPackageId] = useState("");
+	const [packageChange, setPackageChange] = useState<
+		| { kind: "switch"; target: QuotationPackage }
+		| { kind: "review"; catalog: QuotationPackage[]; id: string }
+		| null
+	>(null);
+	const reviewTrigger = useRef<HTMLButtonElement | null>(null);
+	const packageTrigger = useRef<HTMLButtonElement>(null);
 	const [staleCurrentId, setStaleCurrentId] = useState<string | null>(null);
 	const revisionLocked = revisionSession.kind === "pending" || revisionSession.kind === "uncertain" || revisionSession.kind === "saved";
 	const convex = useConvex();
@@ -705,19 +722,11 @@ export default function QuotationBuilder({
 		{},
 	);
 
-	// Track selected package state
-	const [selectedPackage, setSelectedPackage] =
-		useState<QuotationPackage | null>(
-			initialData?.package_id
-				? allPackages.find(
-						(pkg) => String(pkg._id) === initialData.package_id,
-					) || null
-				: null,
-		);
-
 	const methods = useForm<QuotationFormInput, unknown, QuotationFormValues>({
 		resolver: zodResolver(quotationFormSchema),
 		defaultValues: initialData ?? {
+			package_id: "",
+			flight_id: "",
 			pic_name: profile?.full_name || "",
 			branch: profile?.branch || "",
 			client_id: initialClientId ?? "",
@@ -726,6 +735,11 @@ export default function QuotationBuilder({
 	});
 
 	const { setValue, handleSubmit, trigger } = methods;
+	const packageId = useWatch({ control: methods.control, name: "package_id" });
+	const selectedPackage = packageOptions.find(pkg => pkg._id === packageId) ?? null;
+	const target = packageChange?.kind === "review"
+		? packageChange.catalog.find(pkg => pkg._id === packageChange.id)
+		: packageChange?.target;
 	const selectedClientId = useWatch({ control: methods.control, name: "client_id" });
 	const reviewingInquiry = revisionEnabled && !qid && Boolean(selectedClientId);
 	const inquiryQueries = useMemo((): RequestForQueries => reviewingInquiry ? {
@@ -772,7 +786,7 @@ export default function QuotationBuilder({
 			isValid = await trigger(["client_id", "pic_name", "branch"], { shouldFocus: true });
 			if (isValid) setCurrentStep("package");
 		} else if (currentStep === "package") {
-			isValid = await trigger(["package_id", "selected_rooms", "flight_id"]);
+			isValid = await trigger(["package_id", "flight_id", "selected_rooms"], { shouldFocus: true });
 			if (isValid) setCurrentStep("extras");
 		}
 	};
@@ -799,8 +813,14 @@ export default function QuotationBuilder({
 		}
 
 		if (targetIndex > 1) {
-			const isPackageValid = await trigger(["package_id", "selected_rooms", "flight_id"]);
-			if (!isPackageValid) return;
+			if (!await trigger(["package_id", "flight_id", "selected_rooms"])) {
+				setCurrentStep("package");
+				requestAnimationFrame(() => {
+					if (methods.getFieldState("package_id").invalid) methods.setFocus("package_id");
+					else if (methods.getFieldState("flight_id").invalid) methods.setFocus("flight_id");
+				});
+				return;
+			}
 		}
 
 		setCurrentStep(targetStep);
@@ -808,19 +828,17 @@ export default function QuotationBuilder({
 
 	const currentStepIndex = STEPS.findIndex((s) => s.id === currentStep);
 
-	const reviewLatestPackage = async () => {
+	const reviewLatestPackage = async (event: React.MouseEvent<HTMLButtonElement>) => {
+		reviewTrigger.current = event.currentTarget;
 		setIsReviewing(true);
 		try {
 			const latestPackages = await convex.query(api.packages.listWithRooms, {});
 			const latest = latestPackages.find((pkg) => String(pkg._id) === methods.getValues("package_id"));
 			if (revisionEnabled) {
-				setCatalogReview(latestPackages);
-				setReviewPackageId(latest ? String(latest._id) : "");
-				setReviewNotice("Review current catalog details, then explicitly choose Use reviewed selection. Opening this review does not change your saved selection or entered values.");
+				setPackageChange({ kind: "review", catalog: latestPackages, id: latest?._id ?? "" });
 				return;
 			}
 			setPackageOptions(latestPackages);
-			setSelectedPackage(latest ?? null);
 			setCurrentStep("package");
 			if (!latest) {
 				setValue("package_id", "");
@@ -862,20 +880,30 @@ export default function QuotationBuilder({
 		} finally { revisionFlight.current = false; }
 	};
 
-	const useReviewedSelection = () => {
-		const pkg = catalogReview?.find(value => String(value._id) === reviewPackageId);
-		if (!pkg || !catalogReview) return;
-		const currentRooms = methods.getValues("selected_rooms") ?? [];
-		const samePackage = methods.getValues("package_id") === String(pkg._id);
-		setPackageOptions(catalogReview);
-		setSelectedPackage(pkg);
-		setValue("package_id", String(pkg._id));
-		setValue("selected_rooms", samePackage ? currentRooms.filter(room => pkg.rooms.some(option => option.enabled && option.room_type === room.room_type)) : []);
-		if (!samePackage || !pkg.flights.some(flight => String(flight._id) === methods.getValues("flight_id"))) setValue("flight_id", "");
-		setSelectionMode("replace");
-		setCatalogReview(null);
-		setCurrentStep("package");
-		setReviewNotice("Reviewed catalog selected for this draft. Check the flight, room quantities and entered prices. Save creates a new draft revision; earlier revisions stay unchanged.");
+	const applyPackage = (pkg: QuotationPackage) => {
+		const samePackage = methods.getValues("package_id") === pkg._id;
+		if (!samePackage) {
+			setValue("package_id", pkg._id, { shouldValidate: true, shouldDirty: true });
+			setValue("selected_rooms", []);
+			setValue("flight_id", "");
+		}
+		if (packageChange?.kind === "review") {
+			reviewTrigger.current = null;
+			if (samePackage) {
+				const rooms = methods.getValues("selected_rooms") ?? [];
+				setValue("selected_rooms", rooms.filter(room =>
+					pkg.rooms.some(option => option.enabled && option.room_type === room.room_type)
+				));
+				if (!pkg.flights.some(flight => flight._id === methods.getValues("flight_id"))) {
+					setValue("flight_id", "");
+				}
+			}
+			setPackageOptions(packageChange.catalog);
+			setSelectionMode("replace");
+			setCurrentStep("package");
+			setReviewNotice("Reviewed catalog selected for this draft. Check the flight, room quantities and entered prices. Save creates a new draft revision; earlier revisions stay unchanged.");
+		}
+		setPackageChange(null);
 	};
 
 	const onSubmit = async (data: QuotationFormValues) => {
@@ -964,12 +992,53 @@ export default function QuotationBuilder({
 				{revisionSession.kind === "rejected" && revisionSession.conflict === "stale" && qid && <Link className="block underline" target="_blank" rel="noopener noreferrer" href={staleCurrentId ? `/quotations/review/${staleCurrentId}` : `/quotations/${qid}/history`}>View current revision in a new tab</Link>}
 				<Link className="block underline" target="_blank" rel="noopener noreferrer" href="/">Open sign-in in a new tab</Link>
 			</div> : null}
-			{catalogReview && <section aria-label="Review catalog replacement" className="space-y-4 rounded-lg border p-4">
-				<h3 className="font-semibold">Review catalog replacement</h3><p className="text-sm">The saved selection is retained until you explicitly use a reviewed selection.</p>
-				<label className="block text-sm">Current catalog package<select className="mt-1 block w-full rounded border bg-background p-2" value={reviewPackageId} onChange={event => setReviewPackageId(event.target.value)}><option value="">Choose a package</option>{catalogReview.map(pkg => <option key={String(pkg._id)} value={String(pkg._id)}>{pkg.name}</option>)}</select></label>
-				{catalogReview.filter(pkg => String(pkg._id) === reviewPackageId).map(pkg => <div key={String(pkg._id)} className="space-y-2 text-sm"><p>{pkg.name} · {pkg.duration}</p>{pkg.flights.map(flight => <p key={String(flight._id)}>{flight.departure_date} {flight.departure_sector} to {flight.return_date} {flight.return_sector}</p>)}{pkg.rooms.filter(room => room.enabled).map(room => <p key={room.room_type}>{room.room_type} · Catalog RM {room.price.toFixed(2)}</p>)}</div>)}
-				<div className="flex flex-wrap gap-3"><Button type="button" disabled={!reviewPackageId || revisionLocked} onClick={useReviewedSelection}>Use reviewed selection</Button><Button type="button" variant="outline" onClick={() => setCatalogReview(null)}>Cancel replacement review</Button></div>
-			</section>}
+			<Dialog open={packageChange !== null} onOpenChange={open => { if (!open) setPackageChange(null); }}>
+				<DialogContent
+					className="max-h-[85dvh] overflow-y-auto wrap-anywhere sm:max-w-lg"
+					showCloseButton={false}
+					finalFocus={() => reviewTrigger.current?.isConnected ? reviewTrigger.current : packageTrigger.current ?? true}
+				>
+					<DialogHeader>
+						<DialogTitle>
+							{packageChange?.kind === "switch" ? `Switch to ${packageChange.target.name}?` : "Review catalog replacement"}
+						</DialogTitle>
+						<DialogDescription>
+							{target && target._id !== packageId
+								? "Switching packages clears the flight and all room selections, including prices and passenger counts. Notes, add-ons and discounts stay in this draft."
+								: "Using the current catalog replaces saved details and removes unavailable flights and rooms. Compatible rooms keep their entered prices and passenger counts."}
+						</DialogDescription>
+					</DialogHeader>
+					{packageChange?.kind === "review" && (
+						<label className="min-w-0 text-sm">
+							Current catalog package
+							<select
+								className="mt-1 block w-full rounded-md border border-input bg-background p-2"
+								value={packageChange.id}
+								onChange={event => setPackageChange({ ...packageChange, id: event.target.value })}
+							>
+								<option value="">{packageChange.catalog.length ? "Choose a package" : "No packages available"}</option>
+								{packageChange.catalog.map(pkg => <option key={pkg._id} value={pkg._id}>{pkg.name}</option>)}
+							</select>
+						</label>
+					)}
+					{target && packageChange?.kind === "review" && (
+						<div className="space-y-2 text-sm">
+							<p className="font-medium">{target.name} · {target.duration}</p>
+							{!target.flights.length && <p>No flights available.</p>}
+							{target.flights.map(flight => <p key={flight._id}>{flight.departure_date} {flight.departure_sector} to {flight.return_date} {flight.return_sector}</p>)}
+							{target.rooms.filter(room => room.enabled).map(room => <p key={room.room_type}>{room.room_type} · Catalog RM {room.price.toFixed(2)}</p>)}
+						</div>
+					)}
+					<DialogFooter>
+						<DialogClose render={<Button type="button" variant="outline" />}>
+							{packageChange?.kind === "review" ? "Cancel replacement review" : "Cancel"}
+						</DialogClose>
+						<Button type="button" disabled={!target || revisionLocked} onClick={() => target && applyPackage(target)}>
+							{packageChange?.kind === "review" ? "Use reviewed selection" : "Switch package"}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 			{saveError && (
 				<div role="alert" className="space-y-3 rounded-lg border border-destructive bg-destructive/5 p-4 text-sm">
 					<p>{saveError.message}{saveError.conflict && " No quotation was saved. Your draft is retained."}</p>
@@ -1320,13 +1389,22 @@ export default function QuotationBuilder({
 											</FieldLabel>
 
 											<SearchableDropdown
+												triggerProps={{
+													id: "package_id",
+													ref: node => {
+														field.ref(node);
+														packageTrigger.current = node;
+													},
+													"aria-invalid": fieldState.invalid,
+													"aria-describedby": fieldState.invalid ? "package-error" : undefined,
+												}}
 												options={option}
 												placeholder="Select a package"
 												optionValueKey="id"
 												optionsLabelKey="name"
 												value={field.value}
 												renderOption={(pkgOption) => (
-													<div className="flex items-center justify-between w-full gap-2">
+													<div className="flex min-w-0 items-center justify-between w-full gap-2">
 														<span className="truncate">{pkgOption.name}</span>
 														<SeasonBadge
 															season={String(pkgOption.season ?? "")}
@@ -1334,7 +1412,7 @@ export default function QuotationBuilder({
 													</div>
 												)}
 												renderSelected={(pkgOption) => (
-													<div className="flex items-center justify-between w-full gap-2">
+													<div className="flex min-w-0 items-center justify-between w-full gap-2">
 														<span className="truncate">
 															{pkgOption?.name ?? "Select a package"}
 														</span>
@@ -1344,21 +1422,18 @@ export default function QuotationBuilder({
 													</div>
 												)}
 												handleSelect={(selectedId) => {
-													const selectedPkg = packageOptions.find(
-														(pkg) => String(pkg._id) === selectedId,
-													);
-
-													if (selectedPkg) {
-														setSelectedPackage(selectedPkg);
-														field.onChange(selectedId);
-														// Reset selected rooms and flight when package changes
-														setValue("selected_rooms", []);
-														setValue("flight_id", "");
+													const pkg = packageOptions.find(option => option._id === selectedId);
+													if (!pkg || pkg._id === field.value) return;
+													if (field.value) {
+														reviewTrigger.current = null;
+														setPackageChange({ kind: "switch", target: pkg });
+													} else {
+														applyPackage(pkg);
 													}
 												}}
 											/>
 											{fieldState.invalid && (
-												<FieldError errors={[fieldState.error]} />
+												<FieldError id="package-error">Select a package to continue.</FieldError>
 											)}
 										</Field>
 									)}
