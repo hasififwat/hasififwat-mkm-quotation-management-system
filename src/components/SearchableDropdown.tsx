@@ -26,6 +26,7 @@ type DropdownOption = {
 };
 
 export function SearchableDropdown({
+	triggerProps,
 	options,
 	placeholder = "Select options...",
 	optionValueKey = "value",
@@ -36,6 +37,7 @@ export function SearchableDropdown({
 	renderOption,
 	renderSelected,
 }: {
+	triggerProps?: Pick<React.ComponentProps<"button">, "id" | "ref" | "aria-invalid" | "aria-describedby">;
 	value?: string | number | null;
 	optionValueKey?: string;
 	optionsLabelKey?: string;
@@ -89,11 +91,12 @@ export function SearchableDropdown({
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger asChild>
 				<Button
+					{...triggerProps}
 					type="button"
 					variant="outline"
 					role="combobox"
 					aria-expanded={open}
-					className="w-full justify-between"
+					className="w-full justify-between wrap-anywhere"
 					disabled={disabled}
 				>
 					{value && selectedOption
@@ -104,8 +107,8 @@ export function SearchableDropdown({
 					<ChevronsUpDown className="opacity-50" />
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent className="p-0 w-[--radix-popover-trigger-width]">
-				<Command>
+			<PopoverContent aria-label={placeholder} className="w-(--radix-popover-trigger-width) max-w-[calc(100vw-1rem)] p-0 wrap-anywhere">
+				<Command label={placeholder}>
 					<CommandInput
 						placeholder={`Search ${placeholder.toLowerCase()}`}
 						className="h-9"

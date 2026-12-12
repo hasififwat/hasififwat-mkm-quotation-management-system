@@ -2,7 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronLeft, ChevronRight, Plus, Save, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	Controller,
 	FormProvider,
@@ -11,7 +11,8 @@ import {
 	useFormContext,
 	useWatch,
 } from "react-hook-form";
-import { useConvex, useQuery } from "convex/react";
+import { useConvex, useQueries, useQuery, type RequestForQueries } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
 import type { InquiryDestination } from "../../../convex/lib/inquiryLifecycle";
@@ -727,7 +728,15 @@ export default function QuotationBuilder({
 	const { setValue, handleSubmit, trigger } = methods;
 	const selectedClientId = useWatch({ control: methods.control, name: "client_id" });
 	const reviewingInquiry = revisionEnabled && !qid && Boolean(selectedClientId);
-	const inquiry = useQuery(api.inquiries.destination, reviewingInquiry ? { client_id: selectedClientId as Id<"clients"> } : "skip");
+	const inquiryQueries = useMemo((): RequestForQueries => reviewingInquiry ? {
+		destination: {
+			query: api.inquiries.destination,
+			args: { client_id: selectedClientId as Id<"clients"> },
+		},
+	} : {}, [reviewingInquiry, selectedClientId]);
+	const result: FunctionReturnType<typeof api.inquiries.destination> | Error | undefined =
+		useQueries(inquiryQueries).destination;
+	const inquiry = result instanceof Error ? undefined : result;
 	const [reviewedInquiry, setReviewedInquiry] = useState<{ selectedClientId: string; destination: InquiryDestination } | null>(null);
 	const destination = inquiry?.destination;
 	const destinationReviewed = Boolean(reviewedInquiry && destination && reviewedInquiry.selectedClientId === selectedClientId &&
@@ -760,7 +769,7 @@ export default function QuotationBuilder({
 	const goNext = async () => {
 		let isValid = false;
 		if (currentStep === "basic") {
-			isValid = await trigger(["pic_name", "branch", "client_id"]);
+			isValid = await trigger(["client_id", "pic_name", "branch"], { shouldFocus: true });
 			if (isValid) setCurrentStep("package");
 		} else if (currentStep === "package") {
 			isValid = await trigger(["package_id", "selected_rooms", "flight_id"]);
@@ -785,7 +794,7 @@ export default function QuotationBuilder({
 		}
 
 		if (targetIndex > 0) {
-			const isBasicValid = await trigger(["pic_name", "branch", "client_id"]);
+			const isBasicValid = await trigger(["client_id", "pic_name", "branch"], { shouldFocus: true });
 			if (!isBasicValid) return;
 		}
 
@@ -934,9 +943,13 @@ export default function QuotationBuilder({
 			</div>
 
 			{revisionEnabled && <p className="rounded-lg border bg-muted p-4 text-sm">{revisionSource ? `Editing ${revisionSource.reference_number}. ` : ""}Every intentional Save creates a new draft revision, including an unchanged save. Earlier revisions and issued PDFs stay unchanged. Cancel creates no revision.</p>}
-			{reviewingInquiry && <section aria-label="Inquiry destination" className="space-y-2 rounded-lg border p-4 text-sm">
+			{reviewingInquiry && <section aria-label="Inquiry destination" className="wrap-anywhere space-y-2 rounded-lg border p-4 text-sm">
 				<p className="font-medium">Inquiry destination</p>
-				{inquiry ? <>
+				{result instanceof Error ? (
+					<p role="alert" className="text-destructive">
+						Could not check the Inquiry destination. Your draft is kept. Clear the client and select them again to retry.
+					</p>
+				) : inquiry ? <>
 					<p>{destination?.inquiry_id ? `Join the open Inquiry for ${inquiry.client_name}.` : `Start an Inquiry for ${inquiry.client_name}.`}</p>
 					{destinationReviewed ? <p className="text-muted-foreground">Destination reviewed</p>
 						: <Button type="button" variant="outline" size="sm" disabled={revisionLocked} onClick={() => {
@@ -1123,7 +1136,7 @@ export default function QuotationBuilder({
 							key={step.id}
 							type="button"
 							aria-current={step.id === currentStep ? "step" : undefined}
-							aria-label={`${index + 1}. ${step.label}`}
+							aria-label={`${index + 1}. ${step.id === "extras" ? `${step.short} (${step.label})` : step.label}`}
 							onClick={() => handleStepClick(step.id)}
 							className="flex min-h-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg px-1 text-xs font-medium text-muted-foreground hover:bg-surface-hover aria-[current=step]:font-semibold aria-[current=step]:bg-accent aria-[current=step]:text-accent-foreground sm:flex-row sm:gap-2 sm:text-sm"
 						>
@@ -1136,12 +1149,14 @@ export default function QuotationBuilder({
 				<fieldset
 					disabled={revisionLocked || isSubmitting}
 					className="min-w-0 [&_[role=combobox]]:h-auto [&_[role=combobox]]:min-h-9 [&_[role=combobox]]:whitespace-normal"
-					onKeyDown={(e) => {
-						if (e.key === "Enter") {
-							e.preventDefault();
-							if (currentStep !== "extras") {
-								goNext();
-							}
+					onKeyDown={(event) => {
+						if (
+							event.key === "Enter" &&
+							!event.nativeEvent.isComposing &&
+							event.target instanceof HTMLInputElement &&
+							event.target.form === event.currentTarget.form
+						) {
+							event.preventDefault();
 						}
 					}}
 				>
@@ -1169,6 +1184,56 @@ export default function QuotationBuilder({
 										: "hidden"
 								}
 							>
+								{/* Client Name */}
+								<Controller
+									name="client_id"
+									control={methods.control}
+									render={({ field, fieldState }) => (
+										<Field
+											data-invalid={fieldState.invalid}
+											className="col-span-full"
+										>
+											<div className="flex flex-wrap items-center justify-between gap-2">
+												<FieldLabel htmlFor="client_id">Client Name</FieldLabel>
+												{lockedClient === null && (
+													<CreateClientModal
+														onSuccess={(client) => {
+															setInlineClients((clients) => ({
+																...clients,
+																[client.id]: client,
+															}));
+															setReviewedInquiry(null);
+															field.onChange(client.id);
+														}}
+													/>
+												)}
+											</div>
+											{lockedClient !== null ? <>
+												<Input id="client_id" value={lockedClient} readOnly />
+												<FieldDescription>To correct the client, close this option and create a quotation for the correct client.</FieldDescription>
+											</> : <SearchableDropdown
+												triggerProps={{
+													id: "client_id",
+													ref: field.ref,
+													"aria-invalid": fieldState.invalid,
+													"aria-describedby": fieldState.invalid ? "client-error" : undefined,
+												}}
+												options={clientOptions}
+												placeholder="Select a client"
+												optionValueKey="id"
+												optionsLabelKey="name"
+												value={field.value}
+												handleSelect={(selectedId) => {
+													setReviewedInquiry(null);
+													field.onChange(selectedId);
+												}}
+											/>}
+											{fieldState.invalid && (
+												<FieldError id="client-error" errors={[fieldState.error]} />
+											)}
+										</Field>
+									)}
+								/>
 								{/* PIC Name */}
 								<Controller
 									name="pic_name"
@@ -1210,48 +1275,6 @@ export default function QuotationBuilder({
 									)}
 								/>
 
-								{/* Client Name */}
-								<Controller
-									name="client_id"
-									control={methods.control}
-									render={({ field, fieldState }) => (
-										<Field
-											data-invalid={fieldState.invalid}
-											className="col-span-full"
-										>
-											<div className="flex items-center justify-between">
-												<FieldLabel htmlFor="client_id">Client Name</FieldLabel>
-												{lockedClient === null && <CreateClientModal
-													onSuccess={(client) => {
-														setInlineClients((clients) => ({
-															...clients,
-															[client.id]: client,
-														}));
-													setReviewedInquiry(null);
-													field.onChange(client.id);
-													}}
-											/>}
-											</div>
-											{lockedClient !== null ? <>
-												<Input id="client_id" value={lockedClient} readOnly />
-												<FieldDescription>To correct the client, close this option and create a quotation for the correct client.</FieldDescription>
-											</> : <SearchableDropdown
-												options={clientOptions}
-												placeholder="Select a client"
-												optionValueKey="id"
-												optionsLabelKey="name"
-												value={field.value}
-												handleSelect={(selectedId) => {
-													setReviewedInquiry(null);
-													field.onChange(selectedId);
-												}}
-											/>}
-											{fieldState.invalid && (
-												<FieldError errors={[fieldState.error]} />
-											)}
-										</Field>
-									)}
-								/>
 								{/* Notes */}
 								<Controller
 									name="notes"
@@ -1359,12 +1382,7 @@ export default function QuotationBuilder({
 						</CardContent>
 
 
-						<CardFooter
-							className="flex flex-wrap justify-between gap-3 border-t max-sm:px-4"
-							onKeyDown={(event) => {
-								if (event.key === "Enter") event.stopPropagation();
-							}}
-						>
+						<CardFooter className="flex flex-wrap justify-between gap-3 border-t max-sm:px-4">
 							<div className="flex flex-wrap justify-between gap-2 max-lg:w-full">
 								<Button
 									type="button"
@@ -1438,7 +1456,7 @@ export default function QuotationBuilder({
 					<div className="hidden space-y-3 xl:block">
 						<h3 className="font-semibold">Quotation summary</h3>
 						<Separator />
-						<p className="text-sm">{clientsById.get(selectedClientId)?.name || "No client selected"}</p>
+						<p className="wrap-anywhere text-sm">{clientsById.get(selectedClientId)?.name || "No client selected"}</p>
 						<p className="text-sm text-muted-foreground">
 							{selectionMode === "retain" ? revisionSource?.saved_document.package_snapshot?.name || "Package not recorded" : selectedPackage?.name || "No package selected"}
 						</p>
