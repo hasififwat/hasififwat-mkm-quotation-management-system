@@ -35,7 +35,7 @@ export default function ProtectedLayout({
 							<Skeleton className="h-4 w-28" />
 						</div>
 						<div className="flex-1 space-y-4 px-6 py-5">
-							{Array.from({ length: 5 }, (_, item) => (
+							{Array.from({ length: 6 }, (_, item) => (
 								<div key={item} className="flex items-center gap-3">
 									<Skeleton className="size-4" />
 									<Skeleton className="h-4 w-24" />

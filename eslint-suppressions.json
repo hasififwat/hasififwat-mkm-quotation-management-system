@@ -27,11 +27,6 @@
       "count": 1
     }
   },
-  "src/features/dashboard/components/Dashboard.tsx": {
-    "react/no-unescaped-entities": {
-      "count": 2
-    }
-  },
   "src/hooks/use-mobile.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
