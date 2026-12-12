@@ -750,6 +750,7 @@ export default function QuotationBuilder({
 		try {
 			const latestPackages = await convex.query(api.packages.listWithRooms, {});
 			const latest = latestPackages.find((pkg) => String(pkg._id) === methods.getValues("package_id"));
+			setSaveError(null);
 			if (revisionEnabled) {
 				setPackageChange({ kind: "review", catalog: latestPackages, id: latest?._id ?? "" });
 				return;
@@ -770,7 +771,6 @@ export default function QuotationBuilder({
 				if (flightRemoved) setValue("flight_id", "");
 				setReviewNotice(`Review the latest itinerary and room prices below. Your entered prices and other draft details are retained.${removedRooms.length > 0 ? ` Unavailable rooms removed: ${removedRooms.join(", ")}. Select replacements before saving.` : ""}${flightRemoved ? " The selected flight is no longer available and has been cleared. Choose another flight." : ""}`);
 			}
-			setSaveError(null);
 		} catch {
 			setSaveError({ message: "Could not load the latest package. Your draft is retained. Try reviewing again.", conflict: "selection" });
 		} finally {
@@ -911,7 +911,7 @@ export default function QuotationBuilder({
 				<DialogContent
 					className="max-h-[85dvh] overflow-y-auto wrap-anywhere sm:max-w-lg"
 					showCloseButton={false}
-					finalFocus={() => reviewTrigger.current?.isConnected ? reviewTrigger.current : packageTrigger.current ?? true}
+					finalFocus={() => reviewTrigger.current?.isConnected ? reviewTrigger.current : packageTrigger.current ?? stepHeading.current ?? true}
 				>
 					<DialogHeader>
 						<DialogTitle>
