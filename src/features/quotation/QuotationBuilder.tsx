@@ -65,12 +65,13 @@ import { refreshQuotationSnapshot, type RefreshSnapshotState } from "./refresh-s
 import { SNAPSHOT_REFRESH_CONFLICT, SNAPSHOT_REFRESH_CONFLICT_MESSAGE } from "~/domain/snapshot-refresh-review";
 import { ConvexError } from "convex/values";
 
-type Step = "basic" | "package" | "extras";
+type Step = "basic" | "package" | "extras" | "review";
 
-const STEPS: { id: Step; label: string; short: string }[] = [
-	{ id: "basic", label: "Client Details", short: "Client" },
-	{ id: "package", label: "Package Selection", short: "Package" },
-	{ id: "extras", label: "Add-ons & Discounts", short: "Extras" },
+const STEPS: { id: Step; label: string; short: string; fields: (keyof QuotationFormInput)[] }[] = [
+	{ id: "basic", label: "Client Details", short: "Client", fields: ["client_id", "pic_name", "branch", "notes"] },
+	{ id: "package", label: "Package Selection", short: "Package", fields: ["package_id", "flight_id", "selected_rooms"] },
+	{ id: "extras", label: "Add-ons & Discounts", short: "Extras", fields: ["adds_ons", "discounts"] },
+	{ id: "review", label: "Review", short: "Review", fields: [] },
 ];
 
 type PackageOption = QuotationPackage;
@@ -483,6 +484,59 @@ function FlightSelection({
 	);
 }
 
+function DraftReview({ client, packageName, flight, onEdit }: {
+	client?: string;
+	packageName: string;
+	flight: string;
+	onEdit: (step: Step) => void;
+}) {
+	const { control } = useFormContext<QuotationFormInput>();
+	const [pic, branch, notes, rooms, addons, discounts] = useWatch({
+		control, name: ["pic_name", "branch", "notes", "selected_rooms", "adds_ons", "discounts"],
+	});
+
+	const heading = (step: Step, title: string) => (
+		<div className="flex items-center justify-between gap-2">
+			<h4 className="font-semibold">{title}</h4>
+			<Button type="button" variant="outline" size="sm" onClick={() => onEdit(step)}>
+				Edit<span className="sr-only"> {title}</span>
+			</Button>
+		</div>
+	);
+	const line = (name: string, pax: number, price: number, key: string) => (
+		<li key={key} className="flex flex-wrap justify-between gap-x-3 py-1">
+			<span>{name}</span>
+			<span className="tabular-nums">{pax} × {formatCurrency(price)}</span>
+		</li>
+	);
+
+	return (
+		<div className="divide-y text-sm">
+			<section className="space-y-2 pb-4">
+				{heading("basic", "Client details")}
+				<p>{client || "Client name unavailable"}</p>
+				<p>PIC: {pic || "Not specified"} · Branch: {branch || "Not specified"}</p>
+				<p className="whitespace-pre-wrap">Notes: {notes || "None"}</p>
+			</section>
+			<section className="space-y-2 py-4">
+				{heading("package", "Package and rooms")}
+				<p>{packageName}</p>
+				<p className="text-muted-foreground">{flight}</p>
+				<ul>{rooms.map(({ room_type, pax, price }, index) => line(room_type, pax, price, `room-${index}`))}</ul>
+			</section>
+			<section className="space-y-2 pt-4">
+				{heading("extras", "Extras")}
+				{!addons?.length && !discounts?.length ? <p>No add-ons or discounts.</p> : (
+					<ul>
+						{addons?.map(({ name, pax, price }, index) => line(name, pax, price, `addon-${index}`))}
+						{discounts?.map(({ name, pax, price }, index) => line(name, pax, -price, `discount-${index}`))}
+					</ul>
+				)}
+			</section>
+		</div>
+	);
+}
+
 export default function QuotationBuilder({
 	initialData,
 	initialClientId,
@@ -522,6 +576,7 @@ export default function QuotationBuilder({
 	const [staleCurrentId, setStaleCurrentId] = useState<string | null>(null);
 	const revisionLocked = revisionSession.kind === "pending" || revisionSession.kind === "uncertain" || revisionSession.kind === "saved";
 	const convex = useConvex();
+	const submissionPending = useRef(false);
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [isReviewing, setIsReviewing] = useState(false);
 	const [packageOptions, setPackageOptions] = useState(allPackages);
@@ -577,15 +632,26 @@ export default function QuotationBuilder({
 	};
 
 	const profile = useQuery(api.profiles.getMyProfile);
-	const [currentStep, setCurrentStep] = useState<Step>("basic");
+	const [navigation, navigate] = useState<{ step: Step; invalid?: boolean }>({ step: "basic" });
+	const currentStep = navigation.step;
+	const setCurrentStep = (step: Step) => navigate({ step });
 	const stepHeading = useRef<HTMLHeadingElement>(null);
+	const form = useRef<HTMLFormElement>(null);
 	const previousStep = useRef(currentStep);
 	useEffect(() => {
-		if (previousStep.current === currentStep) return;
-		previousStep.current = currentStep;
-		stepHeading.current?.focus({ preventScroll: true });
-		stepHeading.current?.scrollIntoView({ block: "start" });
-	}, [currentStep]);
+		const { step, invalid } = navigation;
+		if (previousStep.current === step && !invalid) return;
+		previousStep.current = step;
+		const section = form.current?.querySelector(`[data-step="${step}"]`);
+		const target = invalid && (
+			section?.querySelector<HTMLElement>('input:invalid, [aria-invalid="true"]:not(:disabled)') ??
+			section?.querySelector<HTMLElement>('[role="checkbox"]') ??
+			(step === "package" ? packageTrigger.current : null)
+		);
+		const focus = target || stepHeading.current;
+		focus?.focus({ preventScroll: true });
+		focus?.scrollIntoView({ block: target ? "center" : "start" });
+	}, [navigation]);
 
 	const [inlineClients, setInlineClients] = useState<Record<string, ClientSummary>>(
 		{},
@@ -601,6 +667,7 @@ export default function QuotationBuilder({
 			client_id: initialClientId ?? "",
 		},
 		mode: "onChange",
+		shouldFocusError: false,
 	});
 
 	const { setValue, handleSubmit, trigger } = methods;
@@ -652,53 +719,30 @@ export default function QuotationBuilder({
 		value: client.id,
 	}));
 
-	const goNext = async () => {
-		let isValid = false;
-		if (currentStep === "basic") {
-			isValid = await trigger(["client_id", "pic_name", "branch"], { shouldFocus: true });
-			if (isValid) setCurrentStep("package");
-		} else if (currentStep === "package") {
-			isValid = await trigger(["package_id", "flight_id", "selected_rooms"], { shouldFocus: true });
-			if (isValid) setCurrentStep("extras");
-		}
-	};
-
-	const goBack = () => {
-		if (currentStep === "package") setCurrentStep("basic");
-		if (currentStep === "extras") setCurrentStep("package");
-	};
-
+	const currentStepIndex = STEPS.findIndex(s => s.id === currentStep);
 	const handleStepClick = async (targetStep: Step) => {
-		const targetIndex = STEPS.findIndex((s) => s.id === targetStep);
-		const currentIndex = STEPS.findIndex((s) => s.id === currentStep);
-
-		if (targetIndex === currentIndex) return;
-
-		if (targetIndex < currentIndex) {
-			setCurrentStep(targetStep);
-			return;
-		}
-
-		if (targetIndex > 0) {
-			const isBasicValid = await trigger(["client_id", "pic_name", "branch"], { shouldFocus: true });
-			if (!isBasicValid) return;
-		}
-
-		if (targetIndex > 1) {
-			if (!await trigger(["package_id", "flight_id", "selected_rooms"])) {
-				setCurrentStep("package");
-				requestAnimationFrame(() => {
-					if (methods.getFieldState("package_id").invalid) methods.setFocus("package_id");
-					else if (methods.getFieldState("flight_id").invalid) methods.setFocus("flight_id");
-				});
-				return;
+		const targetIndex = STEPS.findIndex(s => s.id === targetStep);
+		if (targetIndex > currentStepIndex) {
+			for (const { id, fields } of STEPS.slice(0, targetIndex)) {
+				const section = form.current?.querySelector(`[data-step="${id}"]`);
+				if (!await trigger(fields) || section?.querySelector("input:invalid")) {
+					navigate({ step: id, invalid: true });
+					return;
+				}
 			}
 		}
-
 		setCurrentStep(targetStep);
 	};
 
-	const currentStepIndex = STEPS.findIndex((s) => s.id === currentStep);
+	const packageName = selectionMode === "retain"
+		? revisionSource?.saved_document.package_snapshot?.name || "Package not recorded"
+		: selectedPackage?.name || "No package selected";
+	const flightId = useWatch({ control: methods.control, name: "flight_id" });
+	const flight = selectionMode === "retain"
+		? revisionSource?.saved_document.flight_snapshot
+		: selectedPackage?.flights.find(item => item._id === flightId);
+	const canSave = Boolean(qid) || currentStep === "extras" || currentStep === "review";
+	const saveLabel = !qid ? "Save new quotation" : revisionEnabled ? "Save new revision" : "Save changes";
 
 	const reviewLatestPackage = async (event: React.MouseEvent<HTMLButtonElement>) => {
 		reviewTrigger.current = event.currentTarget;
@@ -814,19 +858,16 @@ export default function QuotationBuilder({
 
 		setIsSubmitting(true);
 		setSaveError(null);
-		try {
-			const result = await saveQuotation(payload, qid);
-			if (!result.ok) {
-				setSaveError({
-					message: result.message,
-					conflict: result.staleEditor ? "stale" : result.selectionConflict ? "selection" : undefined,
-				});
-				return;
-			}
-			router.push(`/quotations/review/${encodeURIComponent(result.id)}`);
-		} finally {
+		const result = await saveQuotation(payload, qid);
+		if (!result.ok) {
 			setIsSubmitting(false);
+			setSaveError({
+				message: result.message,
+				conflict: result.staleEditor ? "stale" : result.selectionConflict ? "selection" : undefined,
+			});
+			return;
 		}
+		router.push(`/quotations/review/${encodeURIComponent(result.id)}`);
 	};
 
 	return (
@@ -844,7 +885,7 @@ export default function QuotationBuilder({
 				</h2>
 			</div>
 
-			{revisionEnabled && <p className="rounded-lg border bg-muted p-4 text-sm">{revisionSource ? `Editing ${revisionSource.reference_number}. ` : ""}Every intentional Save creates a new draft revision, including an unchanged save. Earlier revisions and issued PDFs stay unchanged. Cancel creates no revision.</p>}
+			{revisionEnabled && <p className="rounded-lg border bg-muted p-4 text-sm">{revisionSource ? `Editing ${revisionSource.reference_number}. ` : ""}{qid ? "Every save creates a new draft revision, even without changes. Earlier revisions and issued PDFs stay unchanged." : "Saving creates a new quotation with its first draft revision."} Cancel creates no revision.</p>}
 			{reviewingInquiry && <section aria-label="Inquiry destination" className="wrap-anywhere space-y-2 rounded-lg border p-4 text-sm">
 				<p className="font-medium">Inquiry destination</p>
 				{result instanceof Error ? (
@@ -1065,21 +1106,38 @@ export default function QuotationBuilder({
 						event.target.scrollIntoView({ block: "nearest" });
 					}
 				}}
-				onSubmit={(event) => {
-					void handleSubmit(onSubmit, (errors) => {
-						if (errors.pic_name || errors.branch || errors.client_id) setCurrentStep("basic");
-						else if (errors.package_id || errors.flight_id || errors.selected_rooms) setCurrentStep("package");
-						else if (errors.adds_ons || errors.discounts) setCurrentStep("extras");
-					})(event);
+				ref={form}
+				onInvalid={event => {
+					if (!(event.target instanceof HTMLInputElement) || event.target.form !== event.currentTarget) return;
+					event.preventDefault();
+					const first = event.currentTarget.querySelector("input:invalid");
+					if (first !== event.target) return;
+					const id = first.closest<HTMLElement>("[data-step]")?.dataset.step;
+					const step = STEPS.find(s => s.id === id);
+					if (step) navigate({ step: step.id, invalid: true });
+				}}
+				onSubmit={async event => {
+					event.preventDefault();
+					if (!canSave || submissionPending.current || revisionLocked || isSubmitting) return;
+					submissionPending.current = true;
+					try {
+						await handleSubmit(onSubmit, errors => {
+							const step = STEPS.find(s => s.fields.some(field => errors[field]));
+							if (step) navigate({ step: step.id, invalid: true });
+						})(event);
+					} finally {
+						submissionPending.current = false;
+					}
 				}}
 			>
-				<nav aria-label="Quotation steps" className="grid grid-cols-3 rounded-xl border bg-card p-1 shadow-(--shadow-card)">
+				<nav aria-label="Quotation steps" className="grid grid-cols-4 rounded-xl border bg-card p-1 shadow-(--shadow-card)">
 					{STEPS.map((step, index) => (
 						<button
 							key={step.id}
 							type="button"
 							aria-current={step.id === currentStep ? "step" : undefined}
 							aria-label={`${index + 1}. ${step.id === "extras" ? `${step.short} (${step.label})` : step.label}`}
+							disabled={revisionLocked || isSubmitting}
 							onClick={() => handleStepClick(step.id)}
 							className="flex min-h-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg px-1 text-xs font-medium text-muted-foreground hover:bg-surface-hover aria-[current=step]:font-semibold aria-[current=step]:bg-accent aria-[current=step]:text-accent-foreground sm:flex-row sm:gap-2 sm:text-sm"
 						>
@@ -1116,11 +1174,13 @@ export default function QuotationBuilder({
 									"Select a travel package and room configuration."}
 								{currentStep === "extras" &&
 									"Add optional items and discounts."}
+								{currentStep === "review" && "Check the draft before saving. You can edit any section."}
 							</CardDescription>
 						</CardHeader>
 						<CardContent className="space-y-6 max-sm:px-4">
 							{/* Step 1: Basic Details */}
 							<div
+								data-step="basic"
 								className={
 									currentStep === "basic"
 										? "grid grid-cols-1 md:grid-cols-2 gap-4"
@@ -1242,6 +1302,7 @@ export default function QuotationBuilder({
 
 							{/* Step 2: Package Selection */}
 							<div
+								data-step="package"
 								className={currentStep === "package" ? "space-y-6" : "hidden"}
 							>
 								{selectionMode === "retain" && revisionSource ? <div className="space-y-4">
@@ -1324,21 +1385,21 @@ export default function QuotationBuilder({
 
 							{/* Step 3: Add-ons & Discounts */}
 							<div
+								data-step="extras"
 								className={currentStep === "extras" ? "space-y-8" : "hidden"}
-								onInvalid={(event) => {
-									if (currentStep === "extras") return;
-									event.preventDefault();
-									const first = event.currentTarget.querySelector<HTMLInputElement>("input:invalid");
-									if (first === event.target) {
-										setCurrentStep("extras");
-										requestAnimationFrame(() => first.focus());
-									}
-								}}
 							>
 								<ExtrasSection name="adds_ons" />
 								<Separator />
 								<ExtrasSection name="discounts" />
 							</div>
+							{currentStep === "review" && (
+								<DraftReview
+									client={clientsById.get(selectedClientId)?.name}
+									packageName={packageName}
+									flight={flight ? [flight.flight, flight.departure_date, flight.departure_sector, "to", flight.return_date, flight.return_sector].filter(Boolean).join(" ") : "Flight details not recorded"}
+									onEdit={setCurrentStep}
+								/>
+							)}
 						</CardContent>
 
 
@@ -1347,7 +1408,7 @@ export default function QuotationBuilder({
 								<Button
 									type="button"
 									variant="outline"
-									onClick={goBack}
+									onClick={() => setCurrentStep(STEPS[currentStepIndex - 1].id)}
 									disabled={currentStep === "basic"}
 								>
 									<ChevronLeft aria-hidden="true" />
@@ -1356,12 +1417,17 @@ export default function QuotationBuilder({
 								<Button
 									type="button"
 									variant="outline"
-									className={currentStep === "extras" ? "hidden" : undefined}
-									onClick={goNext}
+									className={currentStep === "extras" || currentStep === "review" ? "hidden" : undefined}
+									onClick={() => handleStepClick(STEPS[currentStepIndex + 1].id)}
 								>
 									Next
 									<ChevronRight aria-hidden="true" />
 								</Button>
+								{currentStep !== "review" && (
+									<Button type="button" variant="outline" onClick={() => handleStepClick("review")}>
+										Review now
+									</Button>
+								)}
 							</div>
 							<div className="flex flex-wrap justify-between gap-2 max-lg:w-full">
 								<Button asChild variant="ghost" className="px-3 lg:px-4">
@@ -1371,8 +1437,8 @@ export default function QuotationBuilder({
 								</Button>
 								<Button
 									type="submit"
-									className={currentStep !== "extras" && !qid ? "hidden" : "ml-auto lg:ml-0"}
-									hidden={currentStep !== "extras" && !qid}
+									className={!canSave ? "hidden" : "ml-auto lg:ml-0"}
+									hidden={!canSave}
 									disabled={isSubmitting || revisionLocked}
 								>
 									{isSubmitting || revisionSession.kind === "pending" ? (
@@ -1403,7 +1469,7 @@ export default function QuotationBuilder({
 									) : (
 										<>
 											<Save aria-hidden="true" />
-											{revisionEnabled ? "Save new revision" : "Save"}
+											{saveLabel}
 										</>
 									)}
 								</Button>
@@ -1418,7 +1484,7 @@ export default function QuotationBuilder({
 						<Separator />
 						<p className="wrap-anywhere text-sm">{clientsById.get(selectedClientId)?.name || "No client selected"}</p>
 						<p className="text-sm text-muted-foreground">
-							{selectionMode === "retain" ? revisionSource?.saved_document.package_snapshot?.name || "Package not recorded" : selectedPackage?.name || "No package selected"}
+							{packageName}
 						</p>
 					</div>
 					<div className="space-y-2 text-sm wrap-anywhere tabular-nums">
