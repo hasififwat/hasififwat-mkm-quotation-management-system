@@ -4,7 +4,7 @@ import {
 	createContext,
 	type ReactNode,
 	useContext,
-	useEffect,
+	useLayoutEffect,
 	useState,
 } from "react";
 
@@ -23,37 +23,26 @@ interface ThemeProviderProps {
 }
 
 export function ThemeProvider({ children }: ThemeProviderProps) {
-	const [theme, setThemeState] = useState<Theme>("light");
-	const [mounted, setMounted] = useState(false);
-
-	useEffect(() => {
-		setMounted(true);
-		// Get theme from localStorage or system preference
-		const storedTheme = localStorage.getItem("theme") as Theme | null;
-		const systemTheme = window.matchMedia("(prefers-color-scheme: dark)")
-			.matches
+	const [theme, setThemeState] = useState<Theme>(() =>
+		typeof document !== "undefined" && document.documentElement.classList.contains("dark")
 			? "dark"
-			: "light";
-		const initialTheme = storedTheme || systemTheme;
-		setThemeState(initialTheme);
-		document.documentElement.classList.toggle("dark", initialTheme === "dark");
-	}, []);
+			: "light",
+	);
+
+	useLayoutEffect(() => {
+		document.documentElement.classList.toggle("dark", theme === "dark");
+	}, [theme]);
 
 	const setTheme = (newTheme: Theme) => {
 		setThemeState(newTheme);
-		localStorage.setItem("theme", newTheme);
-		document.documentElement.classList.toggle("dark", newTheme === "dark");
+		try {
+			localStorage.setItem("theme", newTheme);
+		} catch {
+			// Storage can be disabled. Keep the choice for this page.
+		}
 	};
 
-	const toggleTheme = () => {
-		const newTheme = theme === "light" ? "dark" : "light";
-		setTheme(newTheme);
-	};
-
-	// Prevent flash of incorrect theme
-	if (!mounted) {
-		return null;
-	}
+	const toggleTheme = () => setTheme(theme === "light" ? "dark" : "light");
 
 	return (
 		<ThemeContext.Provider value={{ theme, toggleTheme, setTheme }}>

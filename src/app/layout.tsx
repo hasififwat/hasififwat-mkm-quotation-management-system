@@ -28,6 +28,19 @@ export default function RootLayout({
 }>) {
 	return (
 		<html lang="en" className={inter.variable} suppressHydrationWarning>
+			<head>
+				<script
+					dangerouslySetInnerHTML={{
+						__html: `(() => {
+							let theme;
+							try { theme = localStorage.getItem("theme"); } catch {}
+							const dark = theme === "dark" ||
+								(theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+							document.documentElement.classList.toggle("dark", dark);
+						})();`,
+					}}
+				/>
+			</head>
 			<body>
 				<ConvexAuthNextjsServerProvider>
 					<Providers>{children}</Providers>

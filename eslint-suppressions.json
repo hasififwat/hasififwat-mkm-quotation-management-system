@@ -32,11 +32,6 @@
       "count": 2
     }
   },
-  "src/features/theme/provider/ThemeProvider.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/hooks/use-mobile.ts": {
     "react-hooks/set-state-in-effect": {
       "count": 1
