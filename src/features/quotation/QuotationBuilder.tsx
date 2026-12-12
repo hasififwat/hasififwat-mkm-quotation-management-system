@@ -522,7 +522,7 @@ function DraftReview({ client, packageName, flight, onEdit }: {
 				{heading("package", "Package and rooms")}
 				<p>{packageName}</p>
 				<p className="text-muted-foreground">{flight}</p>
-				<ul>{rooms.map(({ room_type, pax, price }) => line(room_type, pax, price, room_type))}</ul>
+				<ul>{rooms.map(({ room_type, pax, price }, index) => line(room_type, pax, price, `room-${index}`))}</ul>
 			</section>
 			<section className="space-y-2 pt-4">
 				{heading("extras", "Extras")}
@@ -646,7 +646,7 @@ export default function QuotationBuilder({
 		const target = invalid && (
 			section?.querySelector<HTMLElement>('input:invalid, [aria-invalid="true"]:not(:disabled)') ??
 			section?.querySelector<HTMLElement>('[role="checkbox"]') ??
-			packageTrigger.current
+			(step === "package" ? packageTrigger.current : null)
 		);
 		const focus = target || stepHeading.current;
 		focus?.focus({ preventScroll: true });
@@ -1108,6 +1108,7 @@ export default function QuotationBuilder({
 				}}
 				ref={form}
 				onInvalid={event => {
+					if (!(event.target instanceof HTMLInputElement) || event.target.form !== event.currentTarget) return;
 					event.preventDefault();
 					const first = event.currentTarget.querySelector("input:invalid");
 					if (first !== event.target) return;
