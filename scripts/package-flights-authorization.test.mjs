@@ -76,8 +76,8 @@ test("staff source maintenance changes only eligible flights and remains repeata
   const s = fixture();
   assert.equal(await flights.setSourceManual._handler(s.ctx, {}), 1);
   assert.equal(await flights.setSourceManual._handler(s.ctx, {}), 0);
-  await flights.promoteToSync._handler(s.ctx, { ids: ["flight:1", "flight:2", "missing"] });
-  await flights.promoteToSync._handler(s.ctx, { ids: ["flight:1"] });
+  assert.equal(await flights.promoteToSync._handler(s.ctx, { ids: ["flight:1", "flight:2", "missing"] }), 1);
+  assert.equal(await flights.promoteToSync._handler(s.ctx, { ids: ["flight:1"] }), 0);
   assert.deepEqual(s.tables.package_flights.map(row => row.source), ["sync", "sync", "manual"]);
 });
 

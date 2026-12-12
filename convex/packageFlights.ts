@@ -127,12 +127,15 @@ export const promoteToSync = mutation({
   args: { ids: v.array(v.string()) },
   handler: async (ctx, args) => {
     await requireFlightAccess(ctx);
+    let promoted = 0;
     for (const id of args.ids) {
       const f = await ctx.db.get(id as Id<"package_flights">);
       if (f && f.source === "manual") {
         await ctx.db.patch(f._id, { source: "sync" });
+        promoted++;
       }
     }
+    return promoted;
   },
 });
 
