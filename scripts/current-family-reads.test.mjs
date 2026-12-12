@@ -246,3 +246,23 @@ test('current reader loads indexed legacy rows and exact pointers without collec
   assert.equal((await page(s)).page.length,current.length);
   assert.deepEqual(selections,['by_family_revision']);
 });
+
+test('direct cursors return the preceding page under tied dates and filters', async () => {
+  const { s, pkg } = await fixture(7);
+  for (let i = 0; i < 6; i++) {
+    await s.ctx.db.insert('clients', { name: String(i), created_at: '2026-11-17', updated_at: '2026-11-17' });
+  }
+  for (const query of [
+    paginationOpts => clients.listWithStatsPaginated._handler(s.ctx, { paginationOpts }),
+    ...['asc', 'desc'].map(sortDir => paginationOpts => page(s, { paginationOpts, sortDir, package_id: pkg, status: 'draft' })),
+  ]) {
+    const read = cursor => query({ cursor, numItems: 3 });
+    const first = await read(null);
+    const second = await read(first.continueCursor);
+    const third = await read(second.continueCursor);
+    assert.equal(third.page.length, 1);
+    assert.deepEqual((await read(third.previousCursor)).page, second.page);
+    assert.equal(second.previousCursor, null);
+    assert.deepEqual((await read(second.previousCursor)).page, first.page);
+  }
+});

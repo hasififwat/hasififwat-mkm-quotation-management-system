@@ -128,6 +128,12 @@ test("accept and undo use exact saved revisions, retain individual closures, and
   assert.deepEqual(plain(await f.save(editCommand)), plain(revised));
 
   const page = await quotations.listPaginated._handler(f.ctx, { paginationOpts: { cursor: null, numItems: 10 } });
+  for (const status of ["closed", "accepted", "draft"]) {
+    const filtered = await quotations.listPaginated._handler(f.ctx, { status, paginationOpts: { cursor: null, numItems: 1 } });
+    const matches = page.page.filter(row => row.status === status);
+    assert.equal(filtered.total, matches.length);
+    assert.deepEqual(filtered.page, matches.slice(0, 1));
+  }
   const detail = await clients.getWithQuotations._handler(f.ctx, { client_id: "client:1" });
   for (const rows of [page.page, detail.quotations]) {
     assert.equal(rows.find(row => row.id === revised.id).status, "accepted");

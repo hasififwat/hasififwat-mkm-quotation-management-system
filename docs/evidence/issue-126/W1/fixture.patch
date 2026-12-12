@@ -1,0 +1,19 @@
+--- clients.mjs
++++ clients.mjs
+@@ -16 +16 @@
+-if (["before", "after"].includes(output)) await mkdir(output);
++if (["before", "after"].includes(output)) await mkdir(output, {recursive:true});
+@@ -176 +176 @@
+-    assert.equal(await previews.count(), 3);
++    assert.equal(await previews.count(), 5);
+--- review.mjs
++++ review.mjs
+@@ -38 +38 @@
+-    assert.equal(await actions.count(), 6);
++    assert.equal(await actions.count(), 10);
+@@ -42 +42 @@
+-    const path = [toggle, profile, ...await details.getByRole("link").all(),
++    const path = [toggle, profile, directory.getByRole("link", { name: "Create quote for Aina Sample" }), ...await details.getByRole("link").all(),
+@@ -101 +101 @@
+-        assert.equal(cells[3].label, "3 current quotations");
++        assert.equal(cells[3].label, "5 current quotations");

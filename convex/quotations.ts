@@ -389,12 +389,13 @@ export const listPaginated = query({
 		paginationOpts: paginationOptsValidator,
         searchTerm: v.optional(v.string()),
         package_id: v.optional(v.string()),
+        status: v.optional(v.string()),
         client_id: v.optional(v.id("clients")),
         visibility: v.optional(v.union(v.literal("current"), v.literal("archived"), v.literal("history"))),
 		sortBy: v.optional(v.union(v.literal("updated_at"), v.literal("created_at"))),
 		sortDir: v.optional(v.union(v.literal("asc"), v.literal("desc"))),
 	},
-	handler: async (ctx, { paginationOpts, sortBy, sortDir, searchTerm, package_id, client_id, visibility }) => {
+	handler: async (ctx, { paginationOpts, sortBy, sortDir, searchTerm, package_id, status, client_id, visibility }) => {
 		await requireQuotationActor(ctx);
 		const order = sortDir ?? "desc";
         let rows = await readCurrentQuotations(ctx, visibility === "archived");
@@ -402,20 +403,25 @@ export const listPaginated = query({
           const activeIds = new Set(rows.map(row => row._id));
           rows = (await ctx.db.query("quotations").collect()).filter(row => !activeIds.has(row._id));
         }
-        const legacyPackages = await ctx.db.query("packages").collect();
-        const names = new Map(legacyPackages.map(pkg => [String(pkg._id), pkg.name]));
+        const allPackages = await ctx.db.query("packages").collect();
+        const names = new Map(allPackages.map(pkg => [String(pkg._id), pkg.name]));
         const canonicalFilter = client_id ? await canonicalClientId(ctx, client_id) : null;
         const filtered = [];
+        const options = new Map<string, Awaited<ReturnType<typeof currentOptionState>>>();
         for (const row of rows) {
           if (package_id && row.package_id !== package_id) continue;
           if (canonicalFilter && await canonicalClientId(ctx, row.client_id as Id<"clients">) !== canonicalFilter) continue;
           if (!quotationMatches(row, searchTerm ?? "", names.get(row.package_id))) continue;
+          if (status) {
+            const option = await currentOptionState(ctx, row);
+            if ((option?.status ?? row.status) !== status) continue;
+            options.set(row._id, option);
+          }
           filtered.push(row);
         }
         const result = currentPage(filtered, paginationOpts, sortBy, order);
 
-		const [allPackages, allFlights, allRooms, allHotels, allMeals] = await Promise.all([
-			ctx.db.query("packages").collect(),
+		const [allFlights, allRooms, allHotels, allMeals] = await Promise.all([
 			ctx.db.query("package_flights").collect(),
 			ctx.db.query("package_rooms").collect(),
 			ctx.db.query("package_hotels").collect(),
@@ -445,7 +451,9 @@ export const listPaginated = query({
 
 		return {
 			...result,
-            total: filtered.length,
+			total: filtered.length,
+			packageChoices: allPackages.map(pkg => ({ id: pkg._id, name: pkg.name, year: pkg.year }))
+				.sort((a, b) => a.name.localeCompare(b.name) || b.year.localeCompare(a.year)),
 			page: await Promise.all(result.page.map(async (quotation) => {
 				const selectedPackage = packagesById.get(quotation.package_id);
 				const selectedFlight = flightsById.get(quotation.flight_id);
@@ -463,7 +471,7 @@ export const listPaginated = query({
 					quotation.hotels_snapshot,
 				);
 				const is_stale = rowStaleFields.length > 0;
-				const option = await currentOptionState(ctx, quotation);
+				const option = status ? options.get(quotation._id) : await currentOptionState(ctx, quotation);
 
 				return {
 					id: String(quotation._id),

@@ -26,18 +26,19 @@ export default function ClientsPage() {
 
 	const [clients, setClients] = useState<unknown[]>([]);
 	const [isDone, setIsDone] = useState(false);
-	const [isFirstPage, setIsFirstPage] = useState(!cursor);
+	const [previousCursor, setPreviousCursor] = useState<string | null>(null);
 	const [continueCursor, setContinueCursor] = useState<string | null>(null);
 	const [allPics, setAllPics] = useState<string[]>([]);
 	const [total, setTotal] = useState(0);
-	const [loadStatus, setLoadStatus] = useState<ClientLoadStatus>("loading");
+	const [response, setResponse] = useState<{ query: string; status: ClientLoadStatus }>();
+	const loadStatus = response?.query === queryString && isAuthenticated ? response.status : "loading";
 
 	useEffect(() => {
 		if (!isAuthenticated) return;
 		let cancelled = false;
 
 		const load = async () => {
-			setLoadStatus("loading");
+			setResponse(undefined);
 			try {
 				const [allPicsResult, rawClients] = await Promise.all([
 					http.query(api.clients.getAgentNames, {}),
@@ -73,7 +74,7 @@ export default function ClientsPage() {
 					});
 					setClients(filtered.slice(offset, offset + PAGE_SIZE));
 					setIsDone(offset + PAGE_SIZE >= filtered.length);
-					setIsFirstPage(offset === 0);
+					setPreviousCursor(null);
 					setContinueCursor(null);
 					setTotal(filtered.length);
 				} else {
@@ -81,17 +82,18 @@ export default function ClientsPage() {
 						page: unknown[];
 						isDone: boolean;
 						continueCursor: string;
+						previousCursor: string | null;
 						total: number;
 					};
 					setClients(result.page);
 					setIsDone(result.isDone);
-					setIsFirstPage(!cursor);
+					setPreviousCursor(result.previousCursor);
 					setContinueCursor(result.isDone ? null : (result.continueCursor ?? null));
 					setTotal(result.total);
 				}
-				setLoadStatus("loaded");
+				setResponse({ query: queryString, status: "loaded" });
 			} catch {
-				if (!cancelled) setLoadStatus("failed");
+				if (!cancelled) setResponse({ query: queryString, status: "failed" });
 			}
 		};
 
@@ -103,9 +105,10 @@ export default function ClientsPage() {
 
 	return (
 		<ClientsListingPage
-			clients={clients as ClientWithStats[]}
+			clients={loadStatus === "loaded" ? clients as ClientWithStats[] : []}
 			isDone={isDone}
-			isFirstPage={isFirstPage}
+			isFirstPage={isFiltered ? offset === 0 : !cursor}
+			previousCursor={previousCursor}
 			continueCursor={continueCursor}
 			searchTerm={searchTerm}
 			picFilters={picFilters}
