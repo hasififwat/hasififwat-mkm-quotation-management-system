@@ -15,5 +15,9 @@ export default function LogoutPage() {
 		router.replace("/");
 	}, [router]);
 
-	return null;
+	return (
+		<main className="flex min-h-svh items-center justify-center px-4">
+			<p role="status" className="text-sm text-muted-foreground">Returning to MKM Quotation…</p>
+		</main>
+	);
 }
