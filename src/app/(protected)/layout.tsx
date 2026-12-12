@@ -61,7 +61,7 @@ export default function ProtectedLayout({
 	if (!isAuthenticated) return null;
 
 	return (
-		<SidebarLayout profile={profile ?? undefined}>
+		<SidebarLayout profile={profile}>
 			{children}
 		</SidebarLayout>
 	);

@@ -13,6 +13,7 @@ import {
 	SheetDescription,
 	SheetHeader,
 	SheetTitle,
+	SheetTrigger,
 } from "~/components/ui/sheet";
 import { Skeleton } from "~/components/ui/skeleton";
 import {
@@ -67,6 +68,8 @@ function SidebarProvider({
 }) {
 	const isMobile = useIsMobile();
 	const [openMobile, setOpenMobile] = React.useState(false);
+
+	if (!isMobile && openMobile) setOpenMobile(false);
 
 	// This is the internal state of the sidebar.
 	// We use openProp and setOpenProp for control from outside the component.
@@ -143,7 +146,9 @@ function SidebarProvider({
 					)}
 					{...props}
 				>
-					{children}
+					<Sheet open={openMobile} onOpenChange={setOpenMobile}>
+						{children}
+					</Sheet>
 				</div>
 			</TooltipProvider>
 		</SidebarContext.Provider>
@@ -162,7 +167,7 @@ function Sidebar({
 	variant?: "sidebar" | "floating" | "inset";
 	collapsible?: "offcanvas" | "icon" | "none";
 }) {
-	const { isMobile, state, openMobile, setOpenMobile } = useSidebar();
+	const { isMobile, state } = useSidebar();
 
 	if (collapsible === "none") {
 		return (
@@ -181,26 +186,33 @@ function Sidebar({
 
 	if (isMobile) {
 		return (
-			<Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
-				<SheetContent
-					data-sidebar="sidebar"
-					data-slot="sidebar"
-					data-mobile="true"
-					className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 [&>button]:hidden"
-					style={
-						{
-							"--sidebar-width": SIDEBAR_WIDTH_MOBILE,
-						} as React.CSSProperties
+			<SheetContent
+				data-sidebar="sidebar"
+				data-slot="sidebar"
+				data-mobile="true"
+				className="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 [&>button]:top-3 [&>button]:right-3 [&>button]:rounded-md [&>button]:p-3"
+				style={
+					{
+						"--sidebar-width": SIDEBAR_WIDTH_MOBILE,
+					} as React.CSSProperties
+				}
+				side={side}
+				onOpenAutoFocus={(event) => {
+					if (!(event.target instanceof HTMLElement)) return;
+					const link = event.target.querySelector<HTMLAnchorElement>("a[aria-current]")
+						?? event.target.querySelector<HTMLAnchorElement>("a[href]");
+					if (link) {
+						event.preventDefault();
+						link.focus();
 					}
-					side={side}
-				>
-					<SheetHeader className="sr-only">
-						<SheetTitle>Sidebar</SheetTitle>
-						<SheetDescription>Displays the mobile sidebar.</SheetDescription>
-					</SheetHeader>
-					<div className="flex h-full w-full flex-col">{children}</div>
-				</SheetContent>
-			</Sheet>
+				}}
+			>
+				<SheetHeader className="sr-only">
+					<SheetTitle>Sidebar</SheetTitle>
+					<SheetDescription>Navigate the workspace or sign out.</SheetDescription>
+				</SheetHeader>
+				<div className="flex h-full w-full flex-col">{children}</div>
+			</SheetContent>
 		);
 	}
 
@@ -227,6 +239,7 @@ function Sidebar({
 			/>
 			<div
 				data-slot="sidebar-container"
+				inert={state === "collapsed"}
 				className={cn(
 					"fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-200 ease-linear md:flex",
 					side === "left"
@@ -257,18 +270,19 @@ function SidebarTrigger({
 	onClick,
 	...props
 }: React.ComponentProps<typeof Button>) {
-	const { toggleSidebar } = useSidebar();
+	const { isMobile, open, openMobile, toggleSidebar } = useSidebar();
 
-	return (
+	const trigger = (
 		<Button
 			data-sidebar="trigger"
 			data-slot="sidebar-trigger"
 			variant="ghost"
 			size="icon"
 			className={cn("size-7", className)}
+			aria-expanded={isMobile ? openMobile : open}
 			onClick={(event) => {
 				onClick?.(event);
-				toggleSidebar();
+				if (!isMobile) toggleSidebar();
 			}}
 			{...props}
 		>
@@ -276,6 +290,7 @@ function SidebarTrigger({
 			<span className="sr-only">Toggle Sidebar</span>
 		</Button>
 	);
+	return isMobile ? <SheetTrigger asChild>{trigger}</SheetTrigger> : trigger;
 }
 
 function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {

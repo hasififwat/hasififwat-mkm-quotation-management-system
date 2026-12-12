@@ -46,10 +46,5 @@
     "prefer-const": {
       "count": 2
     }
-  },
-  "src/layout/SidebarLayout.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
   }
 }
