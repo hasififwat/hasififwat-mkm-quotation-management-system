@@ -8,6 +8,7 @@ const args = {
   deleteFlight: { id: "flight:1" },
   setSourceManual: {},
   promoteToSync: { ids: ["flight:1"] },
+  count: {},
   listAll: {},
 };
 const publicHandlers = Object.entries(flights).filter(([, handler]) =>
@@ -49,6 +50,7 @@ test("staff can list joined flights and preserve source defaults", async () => {
   const s = fixture();
   const rows = await flights.listAll._handler(s.ctx, {});
   assert.equal(rows.length, 3);
+  assert.equal(await flights.count._handler(s.ctx, {}), rows.length);
   assert.equal(rows[0].package_name, "Fixture package");
   assert.equal(rows[0].package_season, "PS - DEC");
   assert.deepEqual(Array.from(rows, row => row.source), ["manual", "sync", "manual"]);

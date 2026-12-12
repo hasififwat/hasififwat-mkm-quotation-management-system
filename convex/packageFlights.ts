@@ -130,6 +130,14 @@ export const promoteToSync = mutation({
   },
 });
 
+export const count = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireFlightAccess(ctx);
+    return (await ctx.db.query("package_flights").collect()).length;
+  },
+});
+
 export const listAll = query({
   args: {},
   handler: async (ctx) => {

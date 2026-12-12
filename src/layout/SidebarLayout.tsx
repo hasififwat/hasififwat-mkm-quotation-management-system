@@ -3,7 +3,7 @@
 import { useAuthActions } from "@convex-dev/auth/react";
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import { ChevronRight, FileText, Home, LogOut, Package, Plane, RefreshCw, Users } from "lucide-react";
+import { ChevronRight, FileText, Home, LayoutDashboard, LogOut, Package, Plane, RefreshCw, Users } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -27,6 +27,7 @@ import {
 import { ThemeToggle } from "~/features/theme/components/ThemeToggle";
 
 const menuItems = [
+	{ title: "Overview", icon: LayoutDashboard, url: "/dashboard" },
 	{
 		title: "Packages",
 		icon: Package,
