@@ -4,12 +4,16 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-const clientSources = new Map(["InquiryComparison", "ClientExpandedQuotations", "ClientsListingPage"].map(name => {
-  const filename = `src/features/clients/${name}.tsx`;
+const clientSources = new Map([
+  ["./InquiryComparison", "src/features/clients/InquiryComparison.tsx"],
+  ["./ClientExpandedQuotations", "src/features/clients/ClientExpandedQuotations.tsx"],
+  ["./ClientsListingPage", "src/features/clients/ClientsListingPage.tsx"],
+  ["~/components/ui/list-controls", "src/components/ui/list-controls.tsx"],
+].map(([id, filename]) => {
   const { outputText } = ts.transpileModule(readFileSync(filename, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
   });
-  return [`./${name}`, { filename, outputText }];
+  return [id, { filename, outputText }];
 }));
 
 function loadClientViews(entry, data, hooks = {}, globals = {}) {
