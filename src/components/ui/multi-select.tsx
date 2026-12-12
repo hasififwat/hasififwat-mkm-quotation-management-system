@@ -548,7 +548,7 @@ const MultipleSelector = ({
 								: placeholder
 						}
 						className={cn(
-							"placeholder:text-muted-foreground/70 flex-1 bg-transparent outline-hidden disabled:cursor-not-allowed",
+							"placeholder:text-muted-foreground flex-1 bg-transparent outline-hidden disabled:cursor-not-allowed",
 							{
 								"w-full": hidePlaceholderWhenSelected,
 								"px-3 py-2": selected.length === 0,
@@ -580,7 +580,7 @@ const MultipleSelector = ({
 			<div className="relative">
 				<div
 					className={cn(
-						"border-input absolute top-2 z-10 w-full overflow-hidden rounded-md border",
+						"shadow-(--shadow-popover) border-border/70 absolute top-2 z-10 w-full overflow-hidden rounded-md border",
 						"data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
 						!open && "hidden",
 					)}
@@ -588,7 +588,7 @@ const MultipleSelector = ({
 				>
 					{open && (
 						<CommandList
-							className="bg-popover text-popover-foreground shadow-lg outline-hidden"
+							className="bg-popover text-popover-foreground outline-hidden"
 							onMouseLeave={() => {
 								setOnScrollbar(false);
 							}}
