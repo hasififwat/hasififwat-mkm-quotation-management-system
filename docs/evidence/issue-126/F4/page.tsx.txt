@@ -1,0 +1,49 @@
+"use client";
+
+import { useState } from "react";
+import { Card } from "~/components/ui/card";
+import { ListDisclosure, ListPagination } from "~/components/ui/list-controls";
+import { ListPageLayout } from "~/components/ui/list-page-layout";
+
+const names = ["FixtureWithAnUninterruptedNameForWrappingChecks", "Second fixture"];
+
+export default function Example() {
+	const [index, setIndex] = useState(0);
+	const [expanded, setExpanded] = useState(false);
+	const name = names[index];
+	function move(next: number) {
+		setExpanded(false);
+		setIndex(next);
+	}
+
+	return (
+		<ListPageLayout title="Phone example">
+			<ul className="space-y-3">
+				<li key={name}>
+					<Card className="min-w-0 gap-3 p-4 wrap-anywhere">
+						<div className="flex items-start gap-2">
+							<ListDisclosure
+								label={`${expanded ? "Collapse" : "Expand"} ${name}`}
+								detailId="details"
+								expanded={expanded}
+								onToggle={() => setExpanded(!expanded)}
+							/>
+							<h3 className="min-w-0 font-semibold">{name}</h3>
+						</div>
+						{expanded && (
+							<dl id="details" className="border-t pt-3 text-sm">
+								<dt className="text-muted-foreground">Reference</dt>
+								<dd>ExampleReferenceWithNoSpacesForNarrowScreens</dd>
+							</dl>
+						)}
+					</Card>
+				</li>
+			</ul>
+			<ListPagination
+				previous={{ label: "Previous", onClick: index === 0 ? undefined : () => move(index - 1) }}
+				next={{ label: "Next", onClick: index === names.length - 1 ? undefined : () => move(index + 1) }}
+				summary={`${index + 1} of ${names.length}`}
+			/>
+		</ListPageLayout>
+	);
+}

@@ -2,18 +2,17 @@
 
 import { PAGE_SIZE } from "convex/constants";
 import type { Id } from "convex/_generated/dataModel";
-import { ChevronDown, ChevronLeft, ChevronRight, Search, SlidersHorizontal, Plus, Users } from "lucide-react";
+import { Plus, Users } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card } from "~/components/ui/card";
+import { ListDetailRow, ListDisclosure, ListPagination, ListStatus } from "~/components/ui/list-controls";
 import { ListPageLayout } from "~/components/ui/list-page-layout";
-import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
+import { ListChoices } from "~/components/ui/list-choices";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { TableToolbar } from "~/components/ui/table-toolbar";
-import { cn } from "~/lib/utils";
 import { ClientExpandedQuotations, formatClientRecordDate } from "./ClientExpandedQuotations";
 import { ClientInquiryPreview } from "./InquiryComparison";
 
@@ -76,14 +75,17 @@ export default function ClientsListingPage({
 	const queryString = searchParams.toString();
 	const isLoading = loadStatus === "loading";
 
+	const isFiltered = !!searchTerm || picFilters.length > 0;
+	const emptyMessage = loadStatus === "loaded" && clients.length === 0
+		? isFiltered ? "No clients match the current filters." : "No clients yet."
+		: undefined;
+
 	const [expandedClientId, setExpandedClientId] = useState<string | null>(null);
 	const [expandedQuery, setExpandedQuery] = useState(queryString);
 	if (expandedQuery !== queryString) {
 		setExpandedQuery(queryString);
 		setExpandedClientId(null);
 	}
-	const [agentFilterOpen, setAgentFilterOpen] = useState(false);
-	const [agentSearch, setAgentSearch] = useState("");
 
 	const [searchDraft, setSearchDraft] = useState({ searchTerm, value: searchTerm });
 	const localSearch = searchDraft.searchTerm === searchTerm ? searchDraft.value : searchTerm;
@@ -104,8 +106,6 @@ export default function ClientsListingPage({
 		}, 400);
 		return () => clearTimeout(timer);
 	}, [localSearch, searchTerm, queryString, router]);
-
-	const isFiltered = !!searchTerm || picFilters.length > 0;
 
 	function buildUrl(params: URLSearchParams) {
 		const qs = params.toString();
@@ -172,7 +172,6 @@ export default function ClientsListingPage({
 				</Button>
 			}
 		>
-
 			<Card className="min-w-0 gap-0 overflow-hidden py-0" role="region" aria-label="Client directory">
 				<TableToolbar
 					search={{
@@ -183,89 +182,22 @@ export default function ClientsListingPage({
 						isLoading,
 					}}
 				>
-					<Popover open={agentFilterOpen} onOpenChange={setAgentFilterOpen}>
-						<PopoverTrigger asChild>
-							<Button
-								variant="outline"
-								className={cn(
-									"gap-2",
-									picFilters.length > 0 && "border-primary text-primary",
-								)}
-							>
-								<SlidersHorizontal className="h-3.5 w-3.5" />
-								Agent
-								{picFilters.length > 0 && (
-									<Badge variant="secondary" className="h-4 px-1 text-[10px]">
-										{picFilters.length}
-									</Badge>
-								)}
-							</Button>
-						</PopoverTrigger>
-						<PopoverContent className="w-56 p-0" align="start">
-							<div className="flex items-center gap-2 px-3 py-2 border-b">
-								<Search className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-								<input
-									type="text"
-									placeholder="Search agents..."
-									value={agentSearch}
-									onChange={(e) => setAgentSearch(e.target.value)}
-									aria-label="Search agents"
-									className="min-w-0 flex-1 text-sm bg-transparent outline-none placeholder:text-muted-foreground"
-								/>
-							</div>
-							<div className="max-h-64 overflow-y-auto py-1">
-								{allPics
-									.filter((pic) =>
-										pic.toLowerCase().includes(agentSearch.toLowerCase()),
-									)
-									.map((pic) => {
-										const isActive = picFilters.includes(pic);
-										return (
-											<label
-												key={pic}
-												className="flex items-center justify-between px-3 py-1.5 text-sm cursor-pointer hover:bg-muted/50 select-none"
-											>
-												<span>{pic}</span>
-												<button
-													type="button"
-													role="switch"
-													aria-checked={isActive}
-													aria-label={`Filter by ${pic}`}
-													onClick={() => handleTogglePic(pic)}
-													className={cn(
-														"relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none",
-														isActive ? "bg-primary" : "bg-muted-foreground/30",
-													)}
-												>
-													<span
-														className={cn(
-															"inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform",
-															isActive ? "translate-x-4" : "translate-x-0.5",
-														)}
-													/>
-												</button>
-											</label>
-										);
-									})}
-							</div>
-							{picFilters.length > 0 && (
-								<div className="border-t">
-									<button
-										type="button"
-										onClick={handleClearPics}
-										className="w-full py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
-									>
-										Clear filter
-									</button>
-								</div>
-							)}
-						</PopoverContent>
-					</Popover>
+					<ListChoices
+						label="Agent"
+						searchLabel="Search agents"
+						activeCount={picFilters.length}
+						choices={allPics.map(pic => ({
+							id: pic,
+							label: pic,
+							accessibleLabel: `Filter by ${pic}`,
+							checked: picFilters.includes(pic),
+						}))}
+						onToggle={handleTogglePic}
+						actions={picFilters.length ? [{ label: "Clear filter", onClick: handleClearPics }] : []}
+					/>
 				</TableToolbar>
-				<p role="status" className="sr-only">{isLoading ? "Loading clients…" : ""}</p>
-				{loadStatus === "failed" && (
-					<p role="alert" className="px-4 py-3 text-sm text-muted-foreground">Unable to load clients.</p>
-				)}
+				<ListStatus kind="loading">{isLoading ? "Loading clients…" : ""}</ListStatus>
+				{loadStatus === "failed" && <ListStatus kind="error">Unable to load clients.</ListStatus>}
 				<Table aria-label="Clients" aria-busy={isLoading} className="min-w-full">
 					<TableHeader>
 						<TableRow className="hover:bg-transparent">
@@ -278,11 +210,11 @@ export default function ClientsListingPage({
 						</TableRow>
 					</TableHeader>
 					<TableBody>
-						{clients.length === 0 && loadStatus === "loaded" && <TableRow className="hover:bg-transparent">
+						{emptyMessage && <TableRow className="hover:bg-transparent">
 							<TableCell colSpan={6} className="whitespace-normal">
 								<div className="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground">
 									<Users aria-hidden="true" className="size-8 opacity-30" />
-									<p>{isFiltered ? "No clients match the current filters." : "No clients yet."}</p>
+									<ListStatus kind="empty">{emptyMessage}</ListStatus>
 								</div>
 							</TableCell>
 						</TableRow>}
@@ -300,21 +232,12 @@ export default function ClientsListingPage({
 							return <Fragment key={client.id}>
 								<TableRow>
 									<TableCell className="py-2 pl-3 pr-1">
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon"
-											className="h-7 w-7"
-											aria-label={isExpanded ? `Collapse quotations for ${client.name}` : `Expand quotations for ${client.name}`}
-											aria-expanded={isExpanded}
-											aria-controls={detailId}
-											onClick={() => setExpandedClientId(isExpanded ? null : client.id)}
-										>
-											<ChevronDown aria-hidden="true" className={cn(
-												"h-4 w-4 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
-												isExpanded && "rotate-180",
-											)} />
-										</Button>
+										<ListDisclosure
+											label={isExpanded ? `Collapse quotations for ${client.name}` : `Expand quotations for ${client.name}`}
+											expanded={isExpanded}
+											detailId={detailId}
+											onToggle={() => setExpandedClientId(isExpanded ? null : client.id)}
+										/>
 									</TableCell>
 									<TableHead scope="row" className="h-auto py-2 font-normal text-foreground">
 										<div className="flex flex-col gap-1">
@@ -331,8 +254,8 @@ export default function ClientsListingPage({
 									<TableCell className="py-2">{lastQuotation}</TableCell>
 									<TableCell className="py-2 pr-4"><time dateTime={client.created_at}>{formatClientRecordDate(client.created_at)}</time></TableCell>
 								</TableRow>
-								{isExpanded && <TableRow id={detailId} className="hover:bg-transparent">
-									<TableCell colSpan={6} className="p-0 border-b whitespace-normal wrap-anywhere">
+								{isExpanded && (
+									<ListDetailRow id={detailId} columns={6}>
 										<ClientInquiryPreview clientId={client.id as Id<"clients">} recordInfoById={recordInfoById}>
 											{standaloneQuotations.length > 0 && <ClientExpandedQuotations items={standaloneQuotations.map(quotation => ({
 												...quotation,
@@ -340,31 +263,22 @@ export default function ClientsListingPage({
 												canEdit: true,
 											}))} />}
 										</ClientInquiryPreview>
-									</TableCell>
-								</TableRow>}
+									</ListDetailRow>
+								)}
 							</Fragment>;
 						})}
 					</TableBody>
 				</Table>
-				<div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 border-t p-3">
-					{(!isFirstPage || !isDone) && (
-						<Button variant="outline" size="sm" onClick={handlePreviousPage} disabled={isFirstPage || isLoading} className="gap-1 px-2">
-							<ChevronLeft className="size-4" />Previous
-						</Button>
-					)}
-					<span className="col-start-2 min-w-0 text-center text-xs text-muted-foreground tabular-nums">
-						{loadStatus === "loaded"
-							? isFiltered && total > 0
-								? `Showing ${offset + 1}–${Math.min(offset + PAGE_SIZE, total)} of ${total}`
-								: `${total} ${total === 1 ? "client" : "clients"}`
-							: isLoading ? "Loading…" : "Unavailable"}
-					</span>
-					{(!isFirstPage || !isDone) && (
-						<Button variant="outline" size="sm" onClick={handleNextPage} disabled={isDone || loadStatus !== "loaded"} className="gap-1 px-2">
-							Next<ChevronRight className="size-4" />
-						</Button>
-					)}
-				</div>
+				<ListPagination
+					hideControls={isFirstPage && isDone}
+					previous={{ label: "Previous", onClick: isFirstPage || isLoading ? undefined : handlePreviousPage }}
+					next={{ label: "Next", onClick: isDone || loadStatus !== "loaded" ? undefined : handleNextPage }}
+					summary={loadStatus === "loaded"
+						? isFiltered && total > 0
+							? `Showing ${offset + 1}–${Math.min(offset + PAGE_SIZE, total)} of ${total}`
+							: `${total} ${total === 1 ? "client" : "clients"}`
+						: isLoading ? "Loading…" : "Unavailable"}
+				/>
 			</Card>
 		</ListPageLayout>
 	);

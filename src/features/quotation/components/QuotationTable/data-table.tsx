@@ -19,9 +19,6 @@ import { toast } from "sonner";
 import { useMutation } from "convex/react";
 import {
 	Archive,
-	ChevronDown,
-	ChevronLeft,
-	ChevronRight,
 	Eye,
 	MoreHorizontal,
 	PencilIcon,
@@ -29,6 +26,7 @@ import {
 import { Fragment, useCallback, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ListDetailRow, ListDisclosure, ListPagination, ListStatus } from "~/components/ui/list-controls";
 import { TableSkeletonRows } from "@/components/loading/TableSkeletonRows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,6 +53,10 @@ import {
 } from "@/components/ui/table";
 import type { Quotation } from "./columns";
 import { QuotationExpandedRow } from "./QuotationExpandedRow";
+
+function detailId(quotation: Quotation) {
+	return `quotation-${quotation.id}-details`;
+}
 
 interface DataTableProps<TData, TValue> {
 	columns: ColumnDef<TData, TValue>[];
@@ -203,20 +205,12 @@ export function DataTable<TData, TValue>({
 			if (columnId === "expand") {
 				const isExpanded = cell.row.getIsExpanded();
 				return (
-					<Button
-						type="button"
-						variant="ghost"
-						size="icon"
-						className="h-7 w-7"
-						aria-label={isExpanded ? "Collapse quotation details" : "Expand quotation details"}
-						aria-expanded={isExpanded}
-						onClick={cell.row.getToggleExpandedHandler()}
-					>
-						<ChevronDown
-							aria-hidden="true"
-							className={`h-4 w-4 text-muted-foreground transition-transform duration-150 ${isExpanded ? "rotate-180" : ""}`}
-						/>
-					</Button>
+					<ListDisclosure
+						label={isExpanded ? "Collapse quotation details" : "Expand quotation details"}
+						expanded={isExpanded}
+						detailId={detailId(row)}
+						onToggle={cell.row.getToggleExpandedHandler()}
+					/>
 				);
 			}
 
@@ -315,9 +309,7 @@ export function DataTable<TData, TValue>({
 
 	return (
 		<div className="overflow-x-auto min-w-full">
-			<p role="status" className="sr-only">
-				{isLoading ? "Loading quotations…" : ""}
-			</p>
+			<ListStatus kind="loading">{isLoading ? "Loading quotations…" : ""}</ListStatus>
 			<div className="relative">
 				<Table className="min-w-full">
 					<TableHeader>
@@ -350,16 +342,9 @@ export function DataTable<TData, TValue>({
 										))}
 									</TableRow>
 									{row.getIsExpanded() && (
-										<TableRow className="hover:bg-transparent">
-											<TableCell
-												colSpan={row.getVisibleCells().length}
-												className="p-0 border-b whitespace-normal wrap-anywhere"
-											>
-												<QuotationExpandedRow
-													quotation={row.original as Quotation}
-												/>
-											</TableCell>
-										</TableRow>
+										<ListDetailRow id={detailId(row.original as Quotation)} columns={visibleColCount}>
+											<QuotationExpandedRow quotation={row.original as Quotation} />
+										</ListDetailRow>
 									)}
 								</Fragment>
 							))
@@ -369,37 +354,18 @@ export function DataTable<TData, TValue>({
 									colSpan={visibleColCount}
 									className="h-24 text-center"
 								>
-									No quotations found.
+									<ListStatus kind="empty">No quotations found.</ListStatus>
 								</TableCell>
 							</TableRow>
 						)}
 					</TableBody>
 				</Table>
 			</div>
-			{/* Pagination controls */}
 			{(onPreviousPage || onNextPage) && (
-				<div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-border">
-					<Button
-						variant="outline"
-						size="sm"
-						onClick={onPreviousPage}
-						disabled={isFirstPage || isLoading}
-						className="gap-1"
-					>
-						<ChevronLeft className="h-4 w-4" />
-						Previous
-					</Button>
-					<Button
-						variant="outline"
-						size="sm"
-						onClick={onNextPage}
-						disabled={isDone || isLoading}
-						className="gap-1"
-					>
-						Next
-						<ChevronRight className="h-4 w-4" />
-					</Button>
-				</div>
+				<ListPagination
+					previous={{ label: "Previous", onClick: isFirstPage || isLoading ? undefined : onPreviousPage }}
+					next={{ label: "Next", onClick: isDone || isLoading ? undefined : onNextPage }}
+				/>
 			)}
 		</div>
 	);
