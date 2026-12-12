@@ -5,7 +5,7 @@ import { columns, type Quotation } from "./components/QuotationTable/columns";
 import { DataTable } from "./components/QuotationTable/data-table";
 
 interface Props {
-	data: unknown[];
+	data: Quotation[];
     archived?: boolean;
 	isLoading?: boolean;
 	isDone?: boolean;
@@ -36,7 +36,7 @@ const QuotationListing: React.FC<Props> = ({
 			<DataTable
 				columns={columns}
                 archived={archived}
-				data={data as Quotation[]}
+				data={data}
 				isLoading={isLoading}
 				isDone={isDone}
 				isFirstPage={isFirstPage}
