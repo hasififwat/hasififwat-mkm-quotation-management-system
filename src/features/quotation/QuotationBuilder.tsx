@@ -1,11 +1,12 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ChevronLeft, ChevronRight, Plus, Save, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Minus, Plus, Save, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	Controller,
 	FormProvider,
+	useController,
 	useFieldArray,
 	useForm,
 	useFormContext,
@@ -33,7 +34,6 @@ import {
 	Field,
 	FieldDescription,
 	FieldError,
-	FieldGroup,
 	FieldLabel,
 	FieldLegend,
 	FieldSet,
@@ -52,6 +52,7 @@ import type { ClientSummary } from "~/features/clients/types";
 import { CreateClientModal } from "./components/CreateClientModal";
 import type { ClientsListResult, QuotationPackage } from "./loader-utils";
 import type { QuotationFormInput, QuotationFormValues } from "./schema";
+import { priceError } from "~/domain/submission-validation";
 import { quotationFormSchema } from "./schema";
 import { formatCurrency } from "./utils";
 import { formatStaleFields } from "./stale-labels";
@@ -97,174 +98,161 @@ const sanitizeLineItems = (
 	}));
 };
 
-function HotelSelection({
-	selectedPackage,
-}: {
-	selectedPackage: QuotationPackage | null;
-}) {
+function RoomPax({ index, id, label }: { index: number; id: string; label: string }) {
 	const { control, watch } = useFormContext<QuotationFormValues>();
-	const selectedRooms = watch("selected_rooms");
-	const { fields, append, remove } = useFieldArray({
-		control,
-		name: "selected_rooms",
-	});
+	const { field, fieldState } = useController({ control, name: `selected_rooms.${index}.pax` });
+	const price = watch(`selected_rooms.${index}.price`);
+	const pax = field.value;
+	const valid = Number.isSafeInteger(pax) && pax >= 1;
+	const cents = Math.round(price * 100) * pax;
+	const total = valid && !priceError(price) && Number.isSafeInteger(cents)
+		? formatCurrency(cents / 100)
+		: "Unavailable";
+	const canDecrease = valid && pax > 1;
 
-	const availableRooms = selectedPackage?.rooms?.filter((r) => r.enabled) || [];
+	return (
+		<Field className="min-w-0 gap-2 @sm:w-52 @sm:shrink-0" data-invalid={fieldState.invalid}>
+			<FieldLabel htmlFor={id}>Pax<span className="sr-only"> for {label}</span></FieldLabel>
+			<div className="flex items-center gap-2">
+				<Button
+					type="button" variant="outline" size="icon" className="size-11 aria-disabled:opacity-50"
+					aria-label={`Decrease pax for ${label}`}
+					aria-disabled={!canDecrease}
+					onClick={() => canDecrease && field.onChange(pax - 1)}
+				>
+					<Minus />
+				</Button>
+				<Input
+					{...field}
+					id={id}
+					type="number" inputMode="numeric" min={1} step={1}
+					className="h-11 px-1 text-center tabular-nums"
+					value={Number.isFinite(pax) ? pax : ""}
+					onChange={event => field.onChange(event.target.valueAsNumber)}
+					aria-invalid={fieldState.invalid}
+					aria-describedby={fieldState.invalid ? `${id}-error` : undefined}
+				/>
+				<Button
+					type="button" variant="outline" size="icon" className="size-11"
+					aria-label={`Increase pax for ${label}`}
+					disabled={!valid || pax === Number.MAX_SAFE_INTEGER}
+					onClick={() => field.onChange(pax + 1)}
+				>
+					<Plus />
+				</Button>
+			</div>
+			{fieldState.error && <FieldError id={`${id}-error`} errors={[fieldState.error]} />}
+			<output htmlFor={id} className="text-sm font-medium tabular-nums" aria-atomic="true">
+				<span className="sr-only">{label} {valid && `${pax} pax`} </span>
+				Room total {total}
+			</output>
+		</Field>
+	);
+}
+
+function SavedRoom({ index, name }: { index: number; name: string }) {
+	const { control } = useFormContext<QuotationFormValues>();
+	const id = `saved-price-${index}`;
+	const label = `${name}, room ${index + 1}`;
+
+	return (
+		<div className="@container rounded-lg border p-3 wrap-anywhere">
+			<p className="mb-2 font-semibold">{name}</p>
+			<div className="flex flex-col gap-4 @sm:flex-row">
+				<Controller
+					name={`selected_rooms.${index}.price`}
+					control={control}
+					render={({ field, fieldState }) => (
+						<Field className="min-w-0 flex-1 gap-2" data-invalid={fieldState.invalid}>
+							<FieldLabel htmlFor={id}>Price per pax (RM)<span className="sr-only"> for {label}</span></FieldLabel>
+							<Input
+								{...field}
+								id={id}
+								type="number" min="0" step="0.01" inputMode="decimal"
+								className="h-11 tabular-nums"
+								value={Number.isFinite(field.value) ? field.value : ""}
+								onChange={event => field.onChange(event.target.valueAsNumber)}
+								aria-invalid={fieldState.invalid}
+								aria-describedby={fieldState.invalid ? `${id}-error` : undefined}
+							/>
+							{fieldState.error && <FieldError id={`${id}-error`} errors={[fieldState.error]} />}
+						</Field>
+					)}
+				/>
+				<RoomPax index={index} id={`saved-pax-${index}`} label={label} />
+			</div>
+		</div>
+	);
+}
+
+function HotelSelection({ selectedPackage }: { selectedPackage: QuotationPackage | null }) {
+	const { control, watch } = useFormContext<QuotationFormValues>();
+	const selectedRooms = watch("selected_rooms") ?? [];
+	const { append, remove } = useFieldArray({ control, name: "selected_rooms" });
+	if (!selectedPackage) return null;
+
+	const availableRooms = selectedPackage.rooms.filter(room => room.enabled);
 	const displayedRooms = [
 		...availableRooms,
-		...(selectedRooms ?? [])
-			.filter((saved) => !availableRooms.some((room) => room.room_type === saved.room_type))
-			.map((saved) => ({ ...saved, enabled: false })),
+		...selectedRooms
+			.filter(saved => !availableRooms.some(room => room.room_type === saved.room_type))
+			.map(saved => ({ ...saved, enabled: false })),
 	];
-
-	const handleToggleRoom = (
-		roomToCheck: Pick<QuotationPackage["rooms"][number], "room_type" | "price">,
-		isChecked: boolean,
-	) => {
-		if (isChecked) {
-			append({
-				room_type: roomToCheck.room_type,
-				price: roomToCheck.price,
-				pax: 1, // Default pax
-			});
-		} else {
-			const index = fields.findIndex(
-				(f: QuotationFormValues["selected_rooms"][number]) =>
-					f.room_type === roomToCheck.room_type,
-			);
-			if (index !== -1) {
-				remove(index);
-			}
-		}
-	};
-
-	if (selectedPackage == null) {
-		return null;
-	}
 
 	return (
 		<FieldSet className="col-span-full">
 			<FieldLegend variant="label">Room Selection</FieldLegend>
 			<FieldDescription>
-				Select the room types to include in the quotation and their respective
-				pax count.
+				{displayedRooms.length ? "Select a room and enter the number of passengers. Uncheck a room to remove it." : "No rooms available for this package."}
 			</FieldDescription>
-			<FieldGroup className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-				{displayedRooms.map((room) => {
-					const selectedIndex = fields.findIndex(
-						(f: QuotationFormValues["selected_rooms"][number]) =>
-							f.room_type === room.room_type,
-					);
-					const isSelected = selectedIndex !== -1;
+			<div className="@container space-y-3">
+				{displayedRooms.map(room => {
+					const name = room.room_type;
+					const key = encodeURIComponent(name);
+					const index = selectedRooms.findIndex(item => item.room_type === name);
+					const selected = selectedRooms[index];
 
 					return (
-						<Card
-							key={`${selectedPackage._id}-${room.room_type}`}
-							className={`
-                relative flex min-w-0 flex-col gap-4 rounded-lg border-2 p-4 wrap-anywhere cursor-pointer transition-all
-                sm:supports-[grid-template-rows:subgrid]:grid
-                sm:supports-[grid-template-rows:subgrid]:row-span-3
-                sm:supports-[grid-template-rows:subgrid]:grid-rows-subgrid
-                ${
-									isSelected
-										? "border-primary bg-primary/5 ring-2 ring-primary/20"
-										: "border-muted hover:border-muted-foreground/50"
-								}
-              `}
+						<div
+							key={`${selectedPackage._id}-${name}`}
+							className={`flex min-w-0 flex-col gap-3 rounded-lg border p-3 wrap-anywhere @sm:flex-row @sm:justify-between @sm:gap-6 ${selected ? "border-primary bg-primary/5" : "border-border"}`}
 						>
-							<div className="flex flex-col gap-2">
-								<div className="flex items-start gap-3">
+							<div className="min-w-0 space-y-2 text-sm">
+								<div className="flex items-center gap-3">
 									<Checkbox
-										id={`room-${room.room_type}`}
-										className="mt-1"
-										checked={isSelected}
-										onCheckedChange={(checked) =>
-											handleToggleRoom(room, checked === true)
-										}
-										onClick={(e) => e.stopPropagation()}
+										id={`room-${key}`}
+										checked={!!selected}
+										onCheckedChange={checked => {
+											if (checked) append({ room_type: name, price: room.price, pax: 1 }, { shouldFocus: false });
+											else remove(index);
+										}}
 									/>
-									<label
-										htmlFor={`room-${room.room_type}`}
-										className="min-w-0 cursor-pointer leading-6 font-semibold"
-									>
-										{room.room_type}
+									<label htmlFor={`room-${key}`} className="cursor-pointer font-semibold">
+										{name}
 									</label>
 								</div>
-								<p className="text-xs text-muted-foreground">
-									RM {room.price.toLocaleString("en-MY")}
+								<p className="text-muted-foreground tabular-nums">
+									{formatCurrency(selected?.price ?? room.price)} per pax
 								</p>
 								{!room.enabled && (
-									<p className="text-xs text-amber-700 dark:text-amber-400">
-										Unavailable. Keep this saved room and price, or remove it.
-										To replace it, remove it and select an available room.
-									</p>
+									<>
+										<p>Unavailable. Keep this saved rate or remove the room to select a replacement.</p>
+										<Button type="button" variant="outline" className="h-auto min-h-11 max-w-full whitespace-normal" onClick={() => remove(index)}>
+											Remove {name}
+										</Button>
+									</>
 								)}
-								{isSelected && selectedRooms?.[selectedIndex]?.price !== room.price && (
-									<p className="text-xs text-amber-700 dark:text-amber-400">
-										Entered price RM {selectedRooms?.[selectedIndex]?.price.toLocaleString("en-MY")} retained.
-										Remove and select this room again to use the current price.
-									</p>
-								)}
-								{!room.enabled && (
-									<Button
-										type="button"
-										variant="outline"
-										size="sm"
-										className="h-auto min-h-8 max-w-full self-start py-1 whitespace-normal"
-										onClick={() => remove(selectedIndex)}
-										onKeyDown={(event) => event.stopPropagation()}
-									>
-										Remove {room.room_type}
-									</Button>
+								{selected && selected.price !== room.price && (
+									<p>Catalog rate {formatCurrency(room.price)} per pax. Remove and select this room again to use the current price.</p>
 								)}
 							</div>
-
-							{isSelected && (
-								<>
-									<Controller
-										control={control}
-										name={`selected_rooms.${selectedIndex}.pax`}
-										render={({ field, fieldState }) => (
-											<Field data-invalid={fieldState.invalid}>
-												<FieldLabel
-													htmlFor={`pax-${room.room_type}`}
-													className="text-xs"
-												>
-													Pax Count
-												</FieldLabel>
-												<Input
-													{...field}
-													id={`pax-${room.room_type}`}
-													type="number"
-													min={1}
-													className="h-8 bg-background"
-													placeholder="Pax"
-													onClick={(e) => e.stopPropagation()}
-													onChange={(e) =>
-														field.onChange(Number(e.target.value))
-													}
-													disabled={!isSelected}
-													aria-invalid={fieldState.invalid}
-												/>
-												{fieldState.invalid && (
-													<FieldError errors={[fieldState.error]} />
-												)}
-											</Field>
-										)}
-									/>
-									<p className="text-xs text-muted-foreground">
-										Room total RM {((selectedRooms?.[selectedIndex]?.price ?? 0) * (selectedRooms?.[selectedIndex]?.pax ?? 0)).toLocaleString("en-MY")}
-									</p>
-								</>
-							)}
-						</Card>
+							{selected && <RoomPax index={index} id={`pax-${key}`} label={name} />}
+						</div>
 					);
 				})}
-			</FieldGroup>
-			{fields.length === 0 && (
-				<p className="text-sm text-destructive ">
-					* Please select at least one room type.
-				</p>
+			</div>
+			{displayedRooms.length > 0 && !selectedRooms.length && (
+				<p className="text-sm text-destructive">Please select at least one room type.</p>
 			)}
 		</FieldSet>
 	);
@@ -1373,7 +1361,9 @@ export default function QuotationBuilder({
 								{selectionMode === "retain" && revisionSource ? <div className="space-y-4">
 									<p className="font-medium">Retained saved selection</p><p>{revisionSource.saved_document.package_snapshot?.name || "Package not recorded"}</p>
 									<p className="text-sm">{revisionSource.saved_document.flight_snapshot ? `${revisionSource.saved_document.flight_snapshot.departure_date} ${revisionSource.saved_document.flight_snapshot.departure_sector} to ${revisionSource.saved_document.flight_snapshot.return_date} ${revisionSource.saved_document.flight_snapshot.return_sector}` : "Flight details not recorded"}</p>
-									{revisionSource.selected_rooms.map((room, index) => <div key={room.source_item_id} className="grid grid-cols-1 gap-3 rounded border p-3 sm:grid-cols-3"><p>{room.room_type}</p><Controller name={`selected_rooms.${index}.price`} control={methods.control} render={({field, fieldState}) => <Field><FieldLabel htmlFor={`saved-price-${index}`}>Price (RM)</FieldLabel><Input id={`saved-price-${index}`} type="number" min="0" step="0.01" value={field.value} onChange={event => field.onChange(event.target.value === "" ? NaN : Number(event.target.value))} />{fieldState.error && <FieldError errors={[fieldState.error]} />}</Field>} /><Controller name={`selected_rooms.${index}.pax`} control={methods.control} render={({field, fieldState}) => <Field><FieldLabel htmlFor={`saved-pax-${index}`}>Passengers</FieldLabel><Input id={`saved-pax-${index}`} type="number" min="1" step="1" value={field.value} onChange={event => field.onChange(event.target.value === "" ? NaN : Number(event.target.value))} />{fieldState.error && <FieldError errors={[fieldState.error]} />}</Field>} /></div>)}
+									{revisionSource.selected_rooms.map((room, index) => (
+										<SavedRoom key={room.source_item_id} index={index} name={room.room_type} />
+									))}
 									<Button type="button" variant="outline" className="h-auto max-w-full whitespace-normal" onClick={reviewLatestPackage} disabled={isReviewing}>{isReviewing ? "Loading catalog..." : "Review catalog to replace selection"}</Button>
 								</div> : <>
 								<Controller

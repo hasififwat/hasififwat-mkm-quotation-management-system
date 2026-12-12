@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { descriptionError, priceError } from "../../domain/submission-validation";
 
+const linePrice = z.number({ error: (issue) => priceError(issue.input) }).superRefine((value, ctx) => {
+	const error = priceError(value);
+	if (error) ctx.addIssue({ code: "custom", message: error });
+});
+
 export const addsOnSchema = z.object({
 	id: z.string().optional(),
 	temp_id: z.string().optional(), // For frontend use
@@ -8,10 +13,7 @@ export const addsOnSchema = z.object({
 		const error = descriptionError(value);
 		if (error) ctx.addIssue({ code: "custom", message: error });
 	}),
-	price: z.number({ error: (issue) => priceError(issue.input) }).superRefine((value, ctx) => {
-		const error = priceError(value);
-		if (error) ctx.addIssue({ code: "custom", message: error });
-	}),
+	price: linePrice,
 	pax: z.number().min(1),
 });
 
@@ -30,8 +32,10 @@ export const quotationFormSchema = z.object({
 		.array(
 			z.object({
 				room_type: z.string(),
-				price: z.number(),
-				pax: z.number().min(1, "At least 1 pax"),
+				price: linePrice,
+				pax: z.number("Enter the passenger count.")
+					.int("Enter a whole number of passengers.")
+					.min(1, "At least 1 pax"),
 			}),
 		)
 		.min(1, "At least one room must be selected"),
