@@ -269,31 +269,33 @@ function HotelSelection({ selectedPackage, revisionEnabled }: { selectedPackage:
 	);
 }
 
-function AddOnSection() {
+function ExtrasSection({ name }: { name: "adds_ons" | "discounts" }) {
 	const { control } = useFormContext<QuotationFormValues>();
-	const { fields, append, remove } = useFieldArray({
-		control,
-		name: "adds_ons",
-	});
+	const { fields, append, remove } = useFieldArray({ control, name });
+	const addButton = useRef<HTMLButtonElement>(null);
+	const discount = name === "discounts";
+	const prefix = discount ? "discount" : "addon";
+	const label = discount ? "discount" : "add-on";
 
 	return (
 		<div className="col-span-full space-y-4">
-			<div className="flex flex-col sm:flex-row  gap-2 items-center justify-between">
+			<div className="flex flex-col sm:flex-row gap-2 items-center justify-between">
 				<div className="space-y-0.5">
-					<FieldLegend variant="label">Add-ons</FieldLegend>
+					<FieldLegend variant="label">{discount ? "Discounts" : "Add-ons"}</FieldLegend>
 					<FieldDescription>
-						Add extra items or services to the quotation.
+						{discount ? "Add discounts to the quotation." : "Add extra items or services to the quotation."}
 					</FieldDescription>
 				</div>
 				<Button
 					type="button"
 					variant="outline"
 					size="sm"
+					ref={addButton}
 					onClick={() => append({ name: "", price: 0, pax: 1 })}
 					className="gap-2 w-full sm:w-auto"
 				>
 					<Plus className="h-4 w-4" />
-					Add Item
+					{discount ? "Add Discount" : "Add Item"}
 				</Button>
 			</div>
 
@@ -301,28 +303,31 @@ function AddOnSection() {
 				{fields.map((field, index) => (
 					<div
 						key={field.id}
+						role="group"
+						aria-label={`${label} ${index + 1}`}
 						className="grid grid-cols-12 gap-3 items-start animate-in fade-in slide-in-from-top-2 p-3 border rounded-lg lg:border-0 lg:p-0"
 					>
 						<div className="col-span-12 lg:col-span-6">
 							<Controller
 								control={control}
-								name={`adds_ons.${index}.name`}
+								name={`${name}.${index}.name`}
 								render={({ field, fieldState }) => (
 									<Field data-invalid={fieldState.invalid}>
 										<FieldLabel
-											htmlFor={`addon-name-${index}`}
+											htmlFor={`${prefix}-name-${index}`}
 											className={index === 0 ? "" : "lg:sr-only"}
 										>
 											Description
 										</FieldLabel>
 										<Input
 											{...field}
-											id={`addon-name-${index}`}
-											placeholder="e.g. Extra Bed, Wheelchair"
+											id={`${prefix}-name-${index}`}
+											placeholder={discount ? "e.g. Seasonal Discount, Member Discount" : "e.g. Extra Bed, Wheelchair"}
 											aria-invalid={fieldState.invalid}
+											aria-describedby={fieldState.invalid ? `${prefix}-name-${index}-error` : undefined}
 										/>
 										{fieldState.invalid && (
-											<FieldError errors={[fieldState.error]} />
+											<FieldError id={`${prefix}-name-${index}-error`} errors={[fieldState.error]} />
 										)}
 									</Field>
 								)}
@@ -332,27 +337,28 @@ function AddOnSection() {
 						<div className="col-span-6 lg:col-span-3">
 							<Controller
 								control={control}
-								name={`adds_ons.${index}.price`}
+								name={`${name}.${index}.price`}
 								render={({ field, fieldState }) => (
 									<Field data-invalid={fieldState.invalid}>
 										<FieldLabel
-											htmlFor={`addon-price-${index}`}
+											htmlFor={`${prefix}-price-${index}`}
 											className={index === 0 ? "" : "lg:sr-only"}
 										>
-											Price (RM)
+											{discount ? "Amount (RM)" : "Price (RM)"}
 										</FieldLabel>
 										<Input
 											type="number"
 											min={0}
 											step={0.01}
 											{...field}
-											id={`addon-price-${index}`}
+											id={`${prefix}-price-${index}`}
 											value={Number.isNaN(field.value) ? "" : field.value}
 											onChange={(e) => field.onChange(e.currentTarget.valueAsNumber)}
 											aria-invalid={fieldState.invalid}
+											aria-describedby={fieldState.invalid ? `${prefix}-price-${index}-error` : undefined}
 										/>
 										{fieldState.invalid && (
-											<FieldError errors={[fieldState.error]} />
+											<FieldError id={`${prefix}-price-${index}-error`} errors={[fieldState.error]} />
 										)}
 									</Field>
 								)}
@@ -362,11 +368,11 @@ function AddOnSection() {
 						<div className="col-span-4 lg:col-span-2">
 							<Controller
 								control={control}
-								name={`adds_ons.${index}.pax`}
+								name={`${name}.${index}.pax`}
 								render={({ field, fieldState }) => (
 									<Field data-invalid={fieldState.invalid}>
 										<FieldLabel
-											htmlFor={`addon-pax-${index}`}
+											htmlFor={`${prefix}-pax-${index}`}
 											className={index === 0 ? "" : "lg:sr-only"}
 										>
 											Pax
@@ -374,13 +380,17 @@ function AddOnSection() {
 										<Input
 											type="number"
 											min={1}
+											step={1}
+											inputMode="numeric"
 											{...field}
-											id={`addon-pax-${index}`}
-											onChange={(e) => field.onChange(Number(e.target.value))}
+											id={`${prefix}-pax-${index}`}
+											value={Number.isFinite(field.value) ? field.value : ""}
+											onChange={(e) => field.onChange(e.currentTarget.valueAsNumber)}
 											aria-invalid={fieldState.invalid}
+											aria-describedby={fieldState.invalid ? `${prefix}-pax-${index}-error` : undefined}
 										/>
 										{fieldState.invalid && (
-											<FieldError errors={[fieldState.error]} />
+											<FieldError id={`${prefix}-pax-${index}-error`} errors={[fieldState.error]} />
 										)}
 									</Field>
 								)}
@@ -397,8 +407,11 @@ function AddOnSection() {
 								variant="ghost"
 								size="icon"
 								className="text-destructive hover:text-destructive/90 h-9 w-9 mt-6 lg:mt-0"
-								aria-label={`Remove add-on ${index + 1}`}
-								onClick={() => remove(index)}
+								aria-label={`Remove ${label} ${index + 1}`}
+								onClick={() => {
+									remove(index);
+									addButton.current?.focus();
+								}}
 							>
 								<Trash2 className="h-4 w-4" />
 							</Button>
@@ -408,152 +421,7 @@ function AddOnSection() {
 
 				{fields.length === 0 && (
 					<div className="text-sm text-muted-foreground text-center py-4 border-2 border-dashed rounded-lg">
-						No add-ons added yet
-					</div>
-				)}
-			</div>
-		</div>
-	);
-}
-
-function DiscountSection() {
-	const { control } = useFormContext();
-	const { fields, append, remove } = useFieldArray({
-		control,
-		name: "discounts",
-	});
-
-	return (
-		<div className="col-span-full space-y-4">
-			<div className="flex flex-col sm:flex-row gap-2 items-center justify-between">
-				<div className="space-y-0.5">
-					<FieldLegend variant="label">Discounts</FieldLegend>
-					<FieldDescription>Add discounts to the quotation.</FieldDescription>
-				</div>
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					onClick={() => append({ name: "", price: 0, pax: 1 })}
-					className="gap-2 w-full sm:w-auto"
-				>
-					<Plus className="h-4 w-4" />
-					Add Discount
-				</Button>
-			</div>
-
-			<div className="space-y-4">
-				{fields.map((field, index) => (
-					<div
-						key={field.id}
-						className="grid grid-cols-12 gap-3 items-start animate-in fade-in slide-in-from-top-2 p-3 border rounded-lg lg:border-0 lg:p-0"
-					>
-						<div className="col-span-12 lg:col-span-6">
-							<Controller
-								control={control}
-								name={`discounts.${index}.name`}
-								render={({ field, fieldState }) => (
-									<Field data-invalid={fieldState.invalid}>
-										<FieldLabel
-											htmlFor={`discount-name-${index}`}
-											className={index === 0 ? "" : "lg:sr-only"}
-										>
-											Description
-										</FieldLabel>
-										<Input
-											{...field}
-											id={`discount-name-${index}`}
-											placeholder="e.g. Seasonal Discount, Member Discount"
-											aria-invalid={fieldState.invalid}
-										/>
-										{fieldState.invalid && (
-											<FieldError errors={[fieldState.error]} />
-										)}
-									</Field>
-								)}
-							/>
-						</div>
-
-						<div className="col-span-6 lg:col-span-3">
-							<Controller
-								control={control}
-								name={`discounts.${index}.price`}
-								render={({ field, fieldState }) => (
-									<Field data-invalid={fieldState.invalid}>
-										<FieldLabel
-											htmlFor={`discount-price-${index}`}
-											className={index === 0 ? "" : "lg:sr-only"}
-										>
-											Amount (RM)
-										</FieldLabel>
-										<Input
-											type="number"
-											min={0}
-											step={0.01}
-											{...field}
-											id={`discount-price-${index}`}
-											value={Number.isNaN(field.value) ? "" : field.value}
-											onChange={(e) => field.onChange(e.currentTarget.valueAsNumber)}
-											aria-invalid={fieldState.invalid}
-										/>
-										{fieldState.invalid && (
-											<FieldError errors={[fieldState.error]} />
-										)}
-									</Field>
-								)}
-							/>
-						</div>
-
-						<div className="col-span-4 lg:col-span-2">
-							<Controller
-								control={control}
-								name={`discounts.${index}.pax`}
-								render={({ field, fieldState }) => (
-									<Field data-invalid={fieldState.invalid}>
-										<FieldLabel
-											htmlFor={`discount-pax-${index}`}
-											className={index === 0 ? "" : "lg:sr-only"}
-										>
-											Pax
-										</FieldLabel>
-										<Input
-											type="number"
-											min={1}
-											{...field}
-											id={`discount-pax-${index}`}
-											onChange={(e) => field.onChange(Number(e.target.value))}
-											aria-invalid={fieldState.invalid}
-										/>
-										{fieldState.invalid && (
-											<FieldError errors={[fieldState.error]} />
-										)}
-									</Field>
-								)}
-							/>
-						</div>
-
-						<div
-							className={`col-span-2 lg:col-span-1 flex justify-center items-end h-full lg:items-start ${
-								index === 0 ? "lg:pt-6" : ""
-							}`}
-						>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								className="text-destructive hover:text-destructive/90 h-9 w-9 mt-6 lg:mt-0"
-								aria-label={`Remove discount ${index + 1}`}
-								onClick={() => remove(index)}
-							>
-								<Trash2 className="h-4 w-4" />
-							</Button>
-						</div>
-					</div>
-				))}
-
-				{fields.length === 0 && (
-					<div className="text-sm text-muted-foreground text-center py-4 border-2 border-dashed rounded-lg">
-						No discounts added yet
+						{discount ? "No discounts added yet" : "No add-ons added yet"}
 					</div>
 				)}
 			</div>
@@ -1457,10 +1325,19 @@ export default function QuotationBuilder({
 							{/* Step 3: Add-ons & Discounts */}
 							<div
 								className={currentStep === "extras" ? "space-y-8" : "hidden"}
+								onInvalid={(event) => {
+									if (currentStep === "extras") return;
+									event.preventDefault();
+									const first = event.currentTarget.querySelector<HTMLInputElement>("input:invalid");
+									if (first === event.target) {
+										setCurrentStep("extras");
+										requestAnimationFrame(() => first.focus());
+									}
+								}}
 							>
-								<AddOnSection />
+								<ExtrasSection name="adds_ons" />
 								<Separator />
-								<DiscountSection />
+								<ExtrasSection name="discounts" />
 							</div>
 						</CardContent>
 

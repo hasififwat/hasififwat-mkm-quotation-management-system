@@ -6,6 +6,10 @@ const linePrice = z.number({ error: (issue) => priceError(issue.input) }).superR
 	if (error) ctx.addIssue({ code: "custom", message: error });
 });
 
+const passengerCount = z.number("Enter the passenger count.")
+	.int("Enter a whole number of passengers.")
+	.min(1, "At least 1 pax");
+
 export const addsOnSchema = z.object({
 	id: z.string().optional(),
 	temp_id: z.string().optional(), // For frontend use
@@ -14,7 +18,7 @@ export const addsOnSchema = z.object({
 		if (error) ctx.addIssue({ code: "custom", message: error });
 	}),
 	price: linePrice,
-	pax: z.number().min(1),
+	pax: passengerCount,
 });
 
 export const quotationFormSchema = z.object({
@@ -33,9 +37,7 @@ export const quotationFormSchema = z.object({
 			z.object({
 				room_type: z.string(),
 				price: linePrice,
-				pax: z.number("Enter the passenger count.")
-					.int("Enter a whole number of passengers.")
-					.min(1, "At least 1 pax"),
+				pax: passengerCount,
 			}),
 		)
 		.min(1, "At least one room must be selected"),
