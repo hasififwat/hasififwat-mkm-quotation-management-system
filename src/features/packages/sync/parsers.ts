@@ -67,10 +67,7 @@ function parsePrice(val: string): number | null {
   return isNaN(n) ? null : n;
 }
 
-function yearFromSeasonStart(dateStr: string): string {
-  const year = parseInt(dateStr.substring(0, 4), 10);
-  return `${year}/${year + 1}`;
-}
+export const SYNC_YEAR = "2026/2027";
 
 export function mealShorthandToTypes(shorthand: string): string[] {
   const s = shorthand.trim().toUpperCase();
@@ -188,7 +185,8 @@ export function parseFlightDiffCsv(text: string) {
 }
 
 type DbHotel = { hotel_type: string; name: string; meals: string[]; enabled?: boolean; placeholder?: string };
-type ExistingPackage = {
+export type ExistingPackage = {
+  year?: string;
   editToken?: string;
   _id: string;
   name: string;
@@ -263,7 +261,7 @@ function computeChanges(spec: Omit<PackageUpdateSpec, "changes">, dbPkg: Existin
 
 // Packages permanently excluded from auto-creation during sync.
 // These are either managed manually or use a different workflow.
-const EXCLUDED_FROM_SYNC = new Set(["PLATINUM"]);
+export const EXCLUDED_FROM_SYNC = new Set(["PLATINUM"]);
 
 export function buildSyncPlan(
   mappingRows: PackageMappingRow[],
@@ -302,7 +300,7 @@ export function buildSyncPlan(
         kind: "create",
         name: row.canonical_name,
         season: row.season_code,
-        year: yearFromSeasonStart(row.season_start),
+        year: SYNC_YEAR,
         duration: row.duration,
         transport: row.transport,
         hotels,
@@ -332,6 +330,7 @@ export function buildSyncPlan(
         .map(({ hotel_type, name, meals }) => ({ hotel_type, name, meals }));
       const spec = {
         kind: "update" as const,
+        year: SYNC_YEAR,
         db_id: row.db_id,
         expected_edit_token: dbPkg?.editToken ?? "",
         db_name: row.db_name || row.canonical_name,
@@ -366,6 +365,7 @@ export function buildSyncPlan(
       if (row.status === "edited") {
         flightsToUpdate.push({
           kind: "update",
+          year: SYNC_YEAR,
           db_flight_id: row.db_flight_id,
           expected_edit_token: row.expected_edit_token,
           db_package_id: row.db_package_id,
@@ -382,6 +382,7 @@ export function buildSyncPlan(
       }
       flightsToAdd.push({
         kind: "add",
+        year: SYNC_YEAR,
         db_package_id: row.db_package_id,
         package_name: row.package_name,
         season: row.season,
@@ -398,6 +399,7 @@ export function buildSyncPlan(
       const key = `${row.package_name.trim().toUpperCase()}|${row.season.trim().toUpperCase()}`;
       flightsToAdd.push({
         kind: "add",
+        year: SYNC_YEAR,
         db_package_id: "",
         package_name: row.package_name,
         season: row.season,
@@ -485,6 +487,7 @@ function priceListCanonicalName(pkg: string, segment: string): string | null {
 export function parsePriceListCsv(
   text: string,
   dbPackages: ExistingPackage[],
+  issues: string[] = [],
 ): PackageMappingRow[] {
   const rows = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n").map(parseCSVLine);
 
@@ -505,14 +508,16 @@ export function parsePriceListCsv(
     return isNaN(n) ? null : n;
   };
 
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     const col1 = g(row, 1);
     const col2 = g(row, 2);
     const col3 = g(row, 3);
 
     if ((col1 === "FINAL" || col1 === "WILL BE UPDATE") && col2.length > 0) {
       const entry = findSeasonEntry(col2);
-      if (entry) { currentSeason = { ...entry, raw: col2 }; lastPackage = ""; }
+      currentSeason = entry ? { ...entry, raw: col2 } : null;
+      lastPackage = "";
+      if (!entry) issues.push(`Row ${index + 1} · Unsupported season “${col2}”.`);
       continue;
     }
     if (!currentSeason) continue;
@@ -528,6 +533,12 @@ export function parsePriceListCsv(
     const canon = priceListCanonicalName(pkg, col3);
     if (!canon) continue;
 
+    for (const column of [5, 6, 7, 9]) {
+      const value = g(row, column);
+      if (!["", "-", "TBA"].includes(value) && !/^\d+(,\d{3})*(\.\d+)?$/.test(value)) {
+        issues.push(`Row ${index + 1} · Check the price “${value}” for ${canon}.`);
+      }
+    }
     const qdp_price = price(g(row, 5));
     const tpl_price = price(g(row, 6));
     const dbl_price = price(g(row, 7));
@@ -650,15 +661,14 @@ function parseMffDate(s: string): string | null {
 
 export function parseMffCsv(
   text: string,
-  mappingRows: PackageMappingRow[],
+  mappingRows: PackageMappingRow[] | null,
   dbPackages: ExistingPackage[],
   dbFlights: DbFlight[],
   authorizedScopeKeys: string[] = [],
 ): MffParseResult {
-  // Build season ranges from mapping rows
-  const seasonRanges: Array<{ code: string; start: string; end: string }> = [];
+  const seasonRanges: Array<{ code: string; start: string; end: string }> = mappingRows === null ? [...SEASON_CODE_MAP] : [];
   const seenCodes = new Set<string>();
-  for (const r of mappingRows) {
+  for (const r of mappingRows ?? []) {
     if (r.season_code && r.season_start && r.season_end && !seenCodes.has(r.season_code)) {
       seenCodes.add(r.season_code);
       seasonRanges.push({ code: r.season_code, start: r.season_start, end: r.season_end });
@@ -682,7 +692,7 @@ export function parseMffCsv(
   const diagnostics: MffDiagnostic[] = [];
   const removalScopes: MffRemovalScope[] = [];
   for (const p of dbPackages) {
-    const mapping = mappingRows.find(r => r.canonical_name.trim().toUpperCase() === p.name.trim().toUpperCase() && r.season_code === p.season);
+    const mapping = mappingRows?.find(r => r.canonical_name.trim().toUpperCase() === p.name.trim().toUpperCase() && r.season_code === p.season);
     if (!mapping?.season_start || !mapping.season_end) continue;
     removalScopes.push({
       key: `${p._id}|${mapping.season_start}|${mapping.season_end}`,
@@ -699,7 +709,7 @@ export function parseMffCsv(
   // Parse MFF rows
   const lines = text.replace(/\r\n/g, "\n").replace(/\r/g, "\n").split("\n");
   type MffRow = {
-    mff_package: string; canonical_name: string; season: string;
+    line: number; mff_package: string; canonical_name: string; season: string;
     departure_date: string; return_date: string;
     departure_sector: string; return_sector: string;
     dep_flight: string; ret_flight: string; airline: string;
@@ -744,12 +754,12 @@ export function parseMffCsv(
     }
     const season = getSeasonCode(depDate);
     if (!season) {
-      diagnostics.push({ row: i + 1, code: "outside_supported_season", message: `Departure ${depDate} is outside the uploaded price list's supported seasons.` });
+      diagnostics.push({ row: i + 1, code: "outside_supported_season", message: `Departure ${depDate} is outside the supported seasons.` });
       continue;
     }
 
     mffRows.push({
-      mff_package: pkg,
+      line: i + 1, mff_package: pkg,
       canonical_name: canonicalName,
       season,
       departure_date:   depDate,
@@ -776,7 +786,7 @@ export function parseMffCsv(
     const dbPkg = pkgLookup.get(`${row.canonical_name.trim().toUpperCase()}|${season}`);
     if (!dbPkg) {
       results.push({
-        status: "no_db_package",
+        status: "no_db_package", line: row.line,
         package_name: row.canonical_name,
         season,
         departure_date: row.departure_date, departure_sector: row.departure_sector,
@@ -861,7 +871,7 @@ export function parseMffCsv(
       departure_date: f.departure_date, departure_sector: f.departure_sector,
       return_date: f.return_date,       return_sector: f.return_sector,
       airline: "", dep_flight: f.flight ?? "", ret_flight: f.return_flight ?? "",
-      db_package_id: f.package_id, db_flight_id: f._id, notes: "",
+      db_package_id: f.package_id, db_flight_id: f._id, notes: "", removalToken: f.editToken,
     });
   }
 

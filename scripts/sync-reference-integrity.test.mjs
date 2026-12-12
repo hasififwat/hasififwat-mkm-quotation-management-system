@@ -91,3 +91,11 @@ test('flight update rejects package mismatch and invalid dates without writes',a
   await assert.rejects(()=>flights.updateFlight._handler(f.s.ctx,{...base,return_date:'invalid'}));
   assert.deepEqual(f.s.tables,before);
 });
+
+test("removal preview identifies linked flights only in the selected packages", async () => {
+  const {s,id,fid} = await fixture();
+  const before = structuredClone(s.tables);
+  assert.deepEqual(Array.from(await flights.linkedFlightIds._handler(s.ctx, {packageIds:[]})), []);
+  assert.deepEqual(Array.from(await flights.linkedFlightIds._handler(s.ctx, {packageIds:[id]})), [fid]);
+  assert.deepEqual(s.tables, before);
+});

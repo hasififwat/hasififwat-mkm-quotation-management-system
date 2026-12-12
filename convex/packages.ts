@@ -1320,12 +1320,15 @@ export const promotePackageToSync = mutation({
   args: { ids: v.array(v.string()) },
   handler: async (ctx, args) => {
     await requirePackageAccess(ctx);
+    let promoted = 0;
     for (const id of args.ids) {
       const p = await ctx.db.get(id as Id<"packages">);
       // Only promote "manual" — "unsync" packages were deliberately edited, leave them
       if (p && p.source === "manual") {
         await ctx.db.patch(p._id, { source: "sync" });
+        promoted++;
       }
     }
+    return promoted;
   },
 });

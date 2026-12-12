@@ -312,9 +312,8 @@ for (const kind of ["package", "flight"]) {
       await upload("MFF Flight Schedule CSV", [...Array(10).fill(""), flight].join("\n"));
     }
 
-    button(view, "Parse & Continue →")();
-    button(view, "Looks correct — Continue →")();
-    button(view, "Continue to Review →")();
+    button(view, "Preview changes")();
+    assert.deepEqual(calls, []);
     const review = Array.from(elements(view.render()));
     const label = kind === "package" ? "Packages to classify as sync" : "Flights to classify as sync";
     assert.ok(review.some(node => directText(node.props.children) === "Review 1 change"));

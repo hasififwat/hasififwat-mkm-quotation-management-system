@@ -24,7 +24,7 @@ for(const code of ['PACKAGE_SYNC_CONFLICT','FLIGHT_SYNC_CONFLICT','PACKAGE_REFER
  error.stack='Request ID abc123\nServer stack';
  const format=pageFunction('syncErrorMessage',{ConvexError,isPackageReferenceConflict});
  assert.equal(format(error),message);
- assert.equal(format(new Error('Unknown failure')),'Error: Unknown failure');
+ assert.match(format(new Error('Unknown failure')), /Check saved records/);
 });
 test('stale package with pending flight actions stops before every flight operation',async()=>{
  const s=state();const id=await create(s,form());await s.ctx.db.patch(id,{source:'sync'});
@@ -40,15 +40,54 @@ test('stale package with pending flight actions stops before every flight operat
  assert.equal(result.flightsAdded,0);assert.equal(result.flightsUpdated,0);assert.equal(result.flightsRemoved,0);assert.equal(result.errors.length,1);
  assert.match(result.errors[0],/Review the retained files again/);
 });
-test('review freezes removal authorization with its parsed plan',()=>{
- let capturedPlan,capturedSchedule;
- const context={mappingRows:[],flightRows:[],existingPackages:[],mffResult:{rows:[],diagnostics:[],removalScopes:[{key:'reviewed'}],preservedFlightCount:1},mffFileName:'reviewed.csv',removalReview:{scopes:['reviewed'],complete:true},buildSyncPlan:parsers.buildSyncPlan,setPlan:v=>capturedPlan=v,setReviewedSchedule:v=>capturedSchedule=v,setProgress:()=>{},setResult:()=>{},setStep:()=>{}};
- pageFunction('reviewCurrentFiles',context)();
- context.mffResult={rows:[{status:'removed'}],diagnostics:[],removalScopes:[{key:'new'}]};
- context.removalReview.scopes.push('new');context.mffFileName='new.csv';
- assert.equal(capturedPlan.flightsToRemove.length,0);
- assert.deepEqual(Array.from(capturedSchedule.scopes),['reviewed']);assert.equal(capturedSchedule.fileName,'reviewed.csv');
- assert.equal(capturedSchedule.result.removalScopes[0].key,'reviewed');
+const {prepareSync, reviewSync} = load(path.resolve('src/features/packages/sync/review.ts'));
+const priceFile = (name, season = 'SUPER PEAK SEASON', price = '2500') => [
+  csvRow(33, {1:'FINAL', 2:season}), csvRow(33, {2:name, 5:price, 13:'12 days'}),
+].join('\n');
+
+test('review freezes scoped removals and excludes linked departures from apply', async () => {
+  const {s,packageId} = await scheduleFixture();
+  const saved = await packages.listWithHotelsAndMeals._handler(s.ctx, {});
+  const rows = await flights.listAll._handler(s.ctx, {});
+  const input = [priceFile('MENARA JAM'), scheduleCsv('UMJ',3), saved, rows];
+  const initial = prepareSync(...input, []);
+  const scopes = [initial.mff.removalScopes[0].key];
+  const approved = prepareSync(...input, scopes);
+  const frozen = reviewSync(approved, []);
+  scopes.length = 0;
+  assert.equal(prepareSync(...input, scopes).plan.flightsToRemove.length, 0);
+  assert.equal(frozen.plan.flightsToRemove.length, 1);
+  const linked = rows.find(f => f.package_id === packageId);
+  assert.equal(frozen.plan.flightsToRemove[0].row.removalToken, linked.editToken);
+  const protectedReview = reviewSync(approved, [linked._id]);
+  assert.equal(protectedReview.plan.flightsToRemove.length, 0);
+  assert.match(protectedReview.kept.join(' '), /linked to a quotation/);
+  assert.equal(frozen.plan.flightsToRemove.length, 1);
+});
+
+test('price-only review uses the schedule year across January and rejects conflicting segments and headings', () => {
+  const feb = priceFile('MENARA JAM', 'RAMADHAN SEASON');
+  const review = prices => prepareSync(prices, null, [], [], []).plan;
+  assert.equal(review(feb).packagesToCreate[0].year,'2026/2027');
+  assert.equal(review(feb).packagesToCreate[0].season,'RS - FEB');
+  assert.match(review(feb+'\n'+priceFile('MENARA JAM','RAMADHAN SEASON','2700')).errors.join(' '), /Duplicate package/);
+  const unknown = review(feb+'\n'+priceFile('OTHER','UNKNOWN'));
+  assert.equal(unknown.packagesToCreate.length, 1);
+  assert.match(unknown.errors.join(' '), /Unsupported season/);
+  assert.match(review(priceFile('OTHER','MID SEASON','12bad')).errors.join(' '), /Check the price/);
+});
+
+test('flight-only review skips unmatched departures and blocks ambiguous and wrong-year matches', () => {
+  const target = {_id:'id',name:'MENARA JAM', season:'PS - DEC',year:'2026/2027'};
+  const preview = saved => prepareSync(null, scheduleCsv('UMJ',3),saved,[],[]);
+  assert.equal(preview([target]).plan.flightsToAdd.length, 1);
+  assert.equal(preview([target]).mff.removalScopes.length, 0);
+  assert.equal(preview([]).plan.flightsToAdd.length, 0);
+  assert.match(preview([]).skipped[0], /Row 11/);
+  assert.match(preview([{...target,year:'2025/2026'}]).plan.errors[0], /target year/);
+  assert.match(preview([target,{...target,_id:'other'}]).plan.errors[0], /multiple saved/);
+  const text = scheduleCsv('UMJ',3);
+  assert.match(prepareSync(null,text+'\n'+text.split('\n').at(-1),[target],[],[]).plan.errors[0],/duplicate flights/);
 });
 
 function csvRow(width, cells) {
@@ -149,7 +188,7 @@ for (const failedWrite of ['add', 'update']) {
     assert.equal(result.flightsAdded + result.flightsUpdated, 0);
     assert.equal(result.flightsRemoved, 1);
     assert.equal(result.errors.length, 2);
-    assert.match(result.errors[0], /Injected flight write failure/);
+    assert.match(result.errors[0], /flight MENARA JAM 2027-01-03: Could not confirm this change/);
     assert.match(result.errors[1], /Skipped removal.*MENARA JAM.*2027-01-01.*failed/i);
 
     const retry = await review(csv);
@@ -208,4 +247,22 @@ test('an approved removal-only import can remove the last departure', async () =
   assert.equal(result.flightsRemoved, 1);
   assert.deepEqual(departures(packageId), []);
   assert.deepEqual(departures(otherPackageId), ['2027-01-01']);
+});
+
+test('an intervening flight add or package year change prevents a stale replacement', async () => {
+  for (const conflict of ['departure', 'year']) {
+    const {s, packageId, review, apply, departures} = await scheduleFixture();
+    const plan = await review(scheduleCsv('UMJ', 3));
+    if (conflict === 'year') await s.ctx.db.patch(packageId, {year:'2025/2026'});
+    else await flights.addFlight._handler(s.ctx, {
+      package_id:packageId, month:'JAN', departure_date:'2027-01-03', return_date:'2027-01-12',
+      departure_sector:'MANUAL', return_sector:'JED-KUL',
+    });
+    const before = departures(packageId);
+    const result = await apply(plan);
+    assert.equal(result.flightsAdded, 0);
+    assert.match(result.errors[0], /departures changed/);
+    assert.match(result.errors[1], /Skipped removal/);
+    assert.deepEqual(departures(packageId), before);
+  }
 });

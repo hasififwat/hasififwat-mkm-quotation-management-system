@@ -35,6 +35,8 @@ export type PackageMappingRow = {
 };
 
 export type FlightDiffRow = {
+  line?: number;
+  removalToken?: string;
   package_name: string;
   season: string;
   departure_date: string;
@@ -87,6 +89,7 @@ export type FieldChange = {
 
 export type PackageUpdateSpec = ReviewedPackageApplyIntent & {
   kind: "update";
+  year: string;
   db_name: string;
   current_transport: string;
   transport: string;
@@ -101,6 +104,7 @@ export type PackageUpdateSpec = ReviewedPackageApplyIntent & {
 
 export type FlightAddSpec = {
   kind: "add";
+  year: string;
   db_package_id: string;
   package_name: string;
   season: string;
@@ -183,6 +187,8 @@ export type ApplyResult = {
   flightsAdded: number;
   flightsUpdated: number;
   flightsRemoved: number;
+  packagesPromoted: number;
+  flightsPromoted: number;
   errors: string[];
 };
 
