@@ -4,11 +4,11 @@ import type { ReactNode } from "react";
 import { Badge } from "~/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
-import type { FlightData } from "./schema";
+import type { PreviewFlight } from "./preview";
 
 export type SavedFlights = FunctionReturnType<typeof api.packageFlights.listAll>;
 
-type Props = { preview: true; data: FlightData[] } | { preview: false; data: SavedFlights };
+type Props = { preview: true; data: PreviewFlight[] } | { preview: false; data: SavedFlights };
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
 	return (
@@ -50,7 +50,7 @@ export default function FlightListings({ preview, data }: Props) {
 							<th scope="row" className="col-span-2 min-w-0 text-left font-medium @2xl:py-4 @2xl:pr-3 @2xl:pl-4">
 								{flight.package_name || "Unknown package"}
 								<div className="text-xs font-normal text-muted-foreground">
-									{csv ? flight.pakej + " · " + flight.year_key : flight.package_season || "No season"}
+									{csv ? `Row ${flight.row} · ${flight.pakej} · ${flight.year_key}` : flight.package_season || "No season"}
 								</div>
 							</th>
 							<Leg label="Departure" date={csv ? flight.departure : flight.departure_date} sector={csv ? flight.sector_departure : flight.departure_sector} />
