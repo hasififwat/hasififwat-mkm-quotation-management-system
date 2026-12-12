@@ -281,11 +281,11 @@ export function ClientInquiryPreview({ clientId, children, recordInfoById }: {
   const inquiry = data ? selectPreviewInquiry(data.inquiries) : null;
   const outcome = inquiry?.outcome;
 
-  return <div role="region" aria-label="Client quotations" className="border-l-4 border-primary/40 bg-muted/20 px-6 py-4 space-y-4">
+  return <div role="region" aria-label="Client quotations" className="@container border-l-2 border-primary bg-surface p-3 space-y-3 @md:p-4">
     {failed ? <p role="alert" className="text-sm text-muted-foreground">Unable to load Inquiries.</p>
       : !data ? <>
         <p role="status" className="sr-only">Loading Inquiries…</p>
-        <div aria-hidden="true" className="grid min-w-[52rem] grid-cols-5 gap-6">
+        <div aria-hidden="true" className="grid grid-cols-2 gap-4 @2xl:grid-cols-5">
           <div className="space-y-2">
             <Skeleton className="h-3 w-20 max-w-full" />
             <Skeleton className="h-4 w-4/5" />
@@ -336,6 +336,7 @@ export function ClientInquiryPreview({ clientId, children, recordInfoById }: {
       </div>}
     {children && (failed || data) && <>
       {(failed || inquiry) && <Separator />}
+      <SectionLabel>Standalone quotations</SectionLabel>
       {children}
     </>}
   </div>;

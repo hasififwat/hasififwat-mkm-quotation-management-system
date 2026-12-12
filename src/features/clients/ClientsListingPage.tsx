@@ -6,6 +6,7 @@ import { Plus, Users } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { cn } from "~/lib/utils";
 import { Button } from "~/components/ui/button";
 import { Card } from "~/components/ui/card";
 import { ListDetailRow, ListDisclosure, ListPagination, ListStatus } from "~/components/ui/list-controls";
@@ -43,6 +44,12 @@ export type ClientWithStats = {
 };
 
 export type ClientLoadStatus = "loading" | "loaded" | "failed";
+
+function initials(name: string) {
+	return name.trim().split(/\s+/, 2).map(word => Array.from(word)[0]).join("").toUpperCase();
+}
+
+const fieldLabel = "mb-1 block text-xs font-medium text-muted-foreground @2xl:hidden";
 
 interface Props {
 	clients: ClientWithStats[];
@@ -107,6 +114,15 @@ export default function ClientsListingPage({
 		return () => clearTimeout(timer);
 	}, [localSearch, searchTerm, queryString, router]);
 
+	useEffect(() => {
+		function restoreSearch() {
+			const value = new URLSearchParams(window.location.search).get("q") ?? "";
+			setSearchDraft({ searchTerm: value, value });
+		}
+		window.addEventListener("popstate", restoreSearch);
+		return () => window.removeEventListener("popstate", restoreSearch);
+	}, []);
+
 	function buildUrl(params: URLSearchParams) {
 		const qs = params.toString();
 		return `/clients${qs ? `?${qs}` : ""}`;
@@ -163,7 +179,7 @@ export default function ClientsListingPage({
 	return (
 		<ListPageLayout
 			title="Clients"
-			description="Browse clients and their inquiries."
+			description="Find a client by name or phone and review saved quotations."
 			primaryAction={
 				<Button asChild>
 					<Link href="/clients/create">
@@ -172,7 +188,7 @@ export default function ClientsListingPage({
 				</Button>
 			}
 		>
-			<Card className="min-w-0 gap-0 overflow-hidden py-0" role="region" aria-label="Client directory">
+			<Card className="@container min-w-0 gap-0 overflow-hidden py-0" role="region" aria-label="Client directory">
 				<TableToolbar
 					search={{
 						label: "Search clients",
@@ -198,20 +214,20 @@ export default function ClientsListingPage({
 				</TableToolbar>
 				<ListStatus kind="loading">{isLoading ? "Loading clients…" : ""}</ListStatus>
 				{loadStatus === "failed" && <ListStatus kind="error">Unable to load clients.</ListStatus>}
-				<Table aria-label="Clients" aria-busy={isLoading} className="min-w-full">
-					<TableHeader>
+				<Table aria-label="Clients" aria-busy={isLoading} className="block tabular-nums @2xl:table @2xl:table-fixed">
+					<TableHeader className="sr-only bg-surface-raised text-xs @2xl:not-sr-only">
 						<TableRow className="hover:bg-transparent">
-							<TableHead />
+							<TableHead className="w-12" />
 							<TableHead scope="col">Name</TableHead>
-							<TableHead scope="col">Phone</TableHead>
-							<TableHead scope="col" className="text-center">Quotations</TableHead>
-							<TableHead scope="col">Last Quotation</TableHead>
-							<TableHead scope="col" className="pr-4">Client Since</TableHead>
+							<TableHead scope="col" className="w-1/5">Phone</TableHead>
+							<TableHead scope="col" className="w-24 text-center">Quotations</TableHead>
+							<TableHead scope="col" className="w-32">Last Quotation</TableHead>
+							<TableHead scope="col" className="w-28 pr-4">Client Since</TableHead>
 						</TableRow>
 					</TableHeader>
-					<TableBody>
-						{emptyMessage && <TableRow className="hover:bg-transparent">
-							<TableCell colSpan={6} className="whitespace-normal">
+					<TableBody className="block @2xl:table-row-group @max-2xl:[&_tr[id]]:block @max-2xl:[&_tr[id]>td]:block">
+						{emptyMessage && <TableRow className="block hover:bg-transparent @2xl:table-row">
+							<TableCell colSpan={6} className="block whitespace-normal @2xl:table-cell">
 								<div className="flex flex-col items-center gap-3 px-4 py-10 text-center text-muted-foreground">
 									<Users aria-hidden="true" className="size-8 opacity-30" />
 									<ListStatus kind="empty">{emptyMessage}</ListStatus>
@@ -230,8 +246,11 @@ export default function ClientsListingPage({
 								? <time dateTime={client.last_quotation_at}>{formatClientRecordDate(client.last_quotation_at)}</time>
 								: "—";
 							return <Fragment key={client.id}>
-								<TableRow>
-									<TableCell className="py-2 pl-3 pr-1">
+								<TableRow className={cn(
+									"relative grid grid-cols-2 items-start gap-3 p-4 hover:bg-surface-hover @md:grid-cols-[1.3fr_0.9fr_1.1fr_1fr] @2xl:table-row",
+									isExpanded && "bg-accent hover:bg-accent",
+								)}>
+									<TableCell className="absolute top-5 left-3 p-0 @2xl:static @2xl:pl-3">
 										<ListDisclosure
 											label={isExpanded ? `Collapse quotations for ${client.name}` : `Expand quotations for ${client.name}`}
 											expanded={isExpanded}
@@ -239,20 +258,36 @@ export default function ClientsListingPage({
 											onToggle={() => setExpandedClientId(isExpanded ? null : client.id)}
 										/>
 									</TableCell>
-									<TableHead scope="row" className="h-auto py-2 font-normal text-foreground">
-										<div className="flex flex-col gap-1">
-											<span className="font-semibold text-sm">{client.name}</span>
-											<div className="flex items-center gap-2 min-h-3">
-												<Button variant="ghost" size="sm" className="h-auto p-0 text-xs text-muted-foreground w-fit hover:text-primary" asChild>
-													<Link href={`/clients/${client.id}`}>View client and history</Link>
-												</Button>
+									<TableHead scope="row" className="col-span-full h-auto py-0 pr-0 pl-9 whitespace-normal text-foreground @2xl:px-2 @2xl:py-3">
+										<div className="flex items-center gap-3">
+											<span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-accent text-xs text-accent-foreground ring-1 ring-primary/15">
+												{initials(client.name)}
+											</span>
+											<div className="min-w-0 wrap-anywhere">
+												<span className="block">{client.name}</span>
+												<Link href={`/clients/${client.id}`} aria-label={`View client and history for ${client.name}`}
+													className="inline-block rounded-sm text-xs font-medium text-accent-foreground hover:underline">
+													View client and history
+												</Link>
 											</div>
 										</div>
 									</TableHead>
-									<TableCell className="py-2">{client.phone_number || "—"}</TableCell>
-									<TableCell className="py-2 text-center tabular-nums" aria-label={`${client.quotation_count} current quotations`}>{client.quotation_count}</TableCell>
-									<TableCell className="py-2">{lastQuotation}</TableCell>
-									<TableCell className="py-2 pr-4"><time dateTime={client.created_at}>{formatClientRecordDate(client.created_at)}</time></TableCell>
+									<TableCell className="min-w-0 p-0 whitespace-normal wrap-anywhere @2xl:p-2">
+										<span aria-hidden="true" className={fieldLabel}>Phone</span>
+										{client.phone_number || "—"}
+									</TableCell>
+									<TableCell className="p-0 @2xl:p-2 @2xl:text-center" aria-label={`${client.quotation_count} current quotations`}>
+										<span aria-hidden="true" className={fieldLabel}>Quotations</span>
+										<span className="inline-block min-w-6 rounded-md bg-surface-raised px-1.5 text-center font-semibold">{client.quotation_count}</span>
+									</TableCell>
+									<TableCell className="p-0 @2xl:p-2">
+										<span aria-hidden="true" className={fieldLabel}>Last quotation</span>
+										{lastQuotation}
+									</TableCell>
+									<TableCell className="p-0 @2xl:p-2 @2xl:pr-4">
+										<span aria-hidden="true" className={fieldLabel}>Client since</span>
+										<time dateTime={client.created_at}>{formatClientRecordDate(client.created_at)}</time>
+									</TableCell>
 								</TableRow>
 								{isExpanded && (
 									<ListDetailRow id={detailId} columns={6}>

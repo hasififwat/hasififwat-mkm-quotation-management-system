@@ -114,8 +114,8 @@ function ExpandedQuotation({ item }: { item: ClientExpandedQuotation }) {
 	const reviewUrl = `/quotations/review/${item.id}`;
 	const hijriYear = item.hijri_year ?? quotationHijriYear(item.quotation_number);
 
-	return <div className="grid min-w-[52rem] grid-cols-5 gap-6">
-		<div>
+	return <div className="grid grid-cols-2 gap-4 rounded-lg border bg-card p-3 wrap-anywhere @lg:grid-cols-4 @2xl:grid-cols-[1.55fr_1.5fr_1.15fr_0.8fr_1fr] @2xl:p-4">
+		<div className="col-span-2 @lg:col-span-4 @2xl:col-span-1">
 			<SectionLabel>Quotation</SectionLabel>
 			<p className={cn("text-sm font-medium wrap-anywhere", closed && "text-muted-foreground")}>
 				{item.package_name}
@@ -126,16 +126,15 @@ function ExpandedQuotation({ item }: { item: ClientExpandedQuotation }) {
 				</Link>
 				{item.package_year && <span className="text-xs text-muted-foreground">{item.package_year}</span>}
 			</div>
-			<div className="mt-1 flex h-3 items-center gap-2">
-				<Button variant="ghost" size="sm" className="h-auto p-0 text-xs text-muted-foreground w-fit hover:text-primary" asChild>
+			<div className="mt-2 flex flex-wrap items-center gap-2">
+				<Button variant="outline" size="sm" className="text-xs" asChild>
 					<Link href={reviewUrl} aria-label={`Preview quotation ${item.quotation_number}`}>Preview</Link>
 				</Button>
-				{item.canEdit && <>
-					<Separator orientation="vertical" />
-					<Button variant="ghost" size="sm" className="h-auto p-0 text-xs text-muted-foreground w-fit hover:text-primary" asChild>
+				{item.canEdit && (
+					<Button variant="outline" size="sm" className="text-xs" asChild>
 						<Link href={`/quotations/edit/${item.id}`} aria-label={`Edit quotation ${item.quotation_number}`}>Edit</Link>
 					</Button>
-				</>}
+				)}
 			</div>
 		</div>
 		{item.kind === "standalone" ? <div className="wrap-anywhere">
@@ -147,7 +146,7 @@ function ExpandedQuotation({ item }: { item: ClientExpandedQuotation }) {
 		</div> : <div>
 			<SectionLabel>Umrah Dates</SectionLabel>
 			<div className="space-y-0.5">
-				<p className="text-sm wrap-anywhere">
+				<p className="text-sm text-balance wrap-anywhere">
 					<UmrahDates departure={item.departure_date} returnDate={item.return_date} />
 				</p>
 				{item.closureLabel && <p className="text-xs text-muted-foreground">{item.closureLabel}</p>}
@@ -174,7 +173,7 @@ function ExpandedQuotation({ item }: { item: ClientExpandedQuotation }) {
 				{item.status.charAt(0).toUpperCase() + item.status.slice(1)}
 			</Badge> : <StatusPill tone={optionTone[item.status]}>{inquiryStatusLabel[item.status]}</StatusPill>}
 		</div>
-		<div>
+		<div className="text-right">
 			<SectionLabel>Amount</SectionLabel>
 			<p className={cn("text-sm font-mono font-semibold tabular-nums wrap-anywhere", closed && "font-medium text-muted-foreground")}>
 				{formatQuotationAmount(item.total_amount)}
