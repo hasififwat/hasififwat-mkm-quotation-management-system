@@ -10,6 +10,7 @@ import { typescriptLoader } from "./helpers/load-typescript.mjs";
 
 const load = typescriptLoader(process.cwd());
 const { formatCurrency } = load(path.resolve("src/features/quotation/utils.ts"));
+const { quotationCents } = load(path.resolve("src/domain/quotation-pricing.ts"));
 const { priceError } = load(path.resolve("src/domain/submission-validation.ts"));
 const { quotationFormSchema } = load(path.resolve("src/features/quotation/schema.ts"));
 import { renderToStaticMarkup } from "react-dom/server";
@@ -29,7 +30,7 @@ const element = tag => function Element({ children, ...props }) {
 	return React.createElement(tag, props, children);
 };
 vm.runInNewContext(compiled.outputText, {
-	exports, require, React, useController, formatCurrency, priceError, Minus, Plus, useFieldArray, useFormContext,
+	exports, require, React, useController, formatCurrency, priceError, quotationCents, Minus, Plus, useFieldArray, useFormContext,
 	FieldSet: element("fieldset"), FieldLegend: element("legend"), FieldDescription: element("p"),
 	Field: element("div"),
 	FieldLabel: element("label"), Input: element("input"), FieldError: () => null,

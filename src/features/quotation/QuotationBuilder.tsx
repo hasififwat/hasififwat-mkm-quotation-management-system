@@ -52,6 +52,7 @@ import type { ClientSummary } from "~/features/clients/types";
 import { CreateClientModal } from "./components/CreateClientModal";
 import type { ClientsListResult, QuotationPackage } from "./loader-utils";
 import type { QuotationFormInput, QuotationFormValues } from "./schema";
+import { draftPricing, quotationCents } from "~/domain/quotation-pricing";
 import { priceError } from "~/domain/submission-validation";
 import { quotationFormSchema } from "./schema";
 import { formatCurrency } from "./utils";
@@ -104,8 +105,8 @@ function RoomPax({ index, id, label }: { index: number; id: string; label: strin
 	const price = watch(`selected_rooms.${index}.price`);
 	const pax = field.value;
 	const valid = Number.isSafeInteger(pax) && pax >= 1;
-	const cents = Math.round(price * 100) * pax;
-	const total = valid && !priceError(price) && Number.isSafeInteger(cents)
+	const cents = quotationCents([{ unit_price: price, quantity: pax }]);
+	const total = valid && !priceError(price) && cents !== null
 		? formatCurrency(cents / 100)
 		: "Unavailable";
 	const canDecrease = valid && pax > 1;
@@ -150,42 +151,47 @@ function RoomPax({ index, id, label }: { index: number; id: string; label: strin
 	);
 }
 
-function SavedRoom({ index, name }: { index: number; name: string }) {
+function RoomRate({ index, label }: { index: number; label: string }) {
 	const { control } = useFormContext<QuotationFormValues>();
 	const id = `saved-price-${index}`;
-	const label = `${name}, room ${index + 1}`;
+	return (
+		<Controller
+			name={`selected_rooms.${index}.price`}
+			control={control}
+			render={({ field, fieldState }) => (
+				<Field className="min-w-0 flex-1 gap-2" data-invalid={fieldState.invalid}>
+					<FieldLabel htmlFor={id}>Price per pax (RM)<span className="sr-only"> for {label}</span></FieldLabel>
+					<Input
+						{...field}
+						id={id}
+						type="number" min="0" step="0.01" inputMode="decimal"
+						className="h-11 tabular-nums"
+						value={Number.isFinite(field.value) ? field.value : ""}
+						onChange={event => field.onChange(event.target.valueAsNumber)}
+						aria-invalid={fieldState.invalid}
+						aria-describedby={fieldState.invalid ? `${id}-error` : undefined}
+					/>
+					{fieldState.error && <FieldError id={`${id}-error`} errors={[fieldState.error]} />}
+				</Field>
+			)}
+		/>
+	);
+}
 
+function SavedRoom({ index, name }: { index: number; name: string }) {
+	const label = `${name}, room ${index + 1}`;
 	return (
 		<div className="@container rounded-lg border p-3 wrap-anywhere">
 			<p className="mb-2 font-semibold">{name}</p>
 			<div className="flex flex-col gap-4 @sm:flex-row">
-				<Controller
-					name={`selected_rooms.${index}.price`}
-					control={control}
-					render={({ field, fieldState }) => (
-						<Field className="min-w-0 flex-1 gap-2" data-invalid={fieldState.invalid}>
-							<FieldLabel htmlFor={id}>Price per pax (RM)<span className="sr-only"> for {label}</span></FieldLabel>
-							<Input
-								{...field}
-								id={id}
-								type="number" min="0" step="0.01" inputMode="decimal"
-								className="h-11 tabular-nums"
-								value={Number.isFinite(field.value) ? field.value : ""}
-								onChange={event => field.onChange(event.target.valueAsNumber)}
-								aria-invalid={fieldState.invalid}
-								aria-describedby={fieldState.invalid ? `${id}-error` : undefined}
-							/>
-							{fieldState.error && <FieldError id={`${id}-error`} errors={[fieldState.error]} />}
-						</Field>
-					)}
-				/>
+				<RoomRate index={index} label={label} />
 				<RoomPax index={index} id={`saved-pax-${index}`} label={label} />
 			</div>
 		</div>
 	);
 }
 
-function HotelSelection({ selectedPackage }: { selectedPackage: QuotationPackage | null }) {
+function HotelSelection({ selectedPackage, revisionEnabled }: { selectedPackage: QuotationPackage | null; revisionEnabled: boolean }) {
 	const { control, watch } = useFormContext<QuotationFormValues>();
 	const selectedRooms = watch("selected_rooms") ?? [];
 	const { append, remove } = useFieldArray({ control, name: "selected_rooms" });
@@ -211,6 +217,7 @@ function HotelSelection({ selectedPackage }: { selectedPackage: QuotationPackage
 					const key = encodeURIComponent(name);
 					const index = selectedRooms.findIndex(item => item.room_type === name);
 					const selected = selectedRooms[index];
+					const rate = selected ? selected.price : room.price;
 
 					return (
 						<div
@@ -231,9 +238,13 @@ function HotelSelection({ selectedPackage }: { selectedPackage: QuotationPackage
 										{name}
 									</label>
 								</div>
-								<p className="text-muted-foreground tabular-nums">
-									{formatCurrency(selected?.price ?? room.price)} per pax
-								</p>
+								{selected && revisionEnabled && "source_item_id" in selected ? (
+									<RoomRate index={index} label={name} />
+								) : (
+									<p className="text-muted-foreground tabular-nums">
+										{priceError(rate) ? "Rate unavailable" : `${formatCurrency(rate)} per pax`}
+									</p>
+								)}
 								{!room.enabled && (
 									<>
 										<p>Unavailable. Keep this saved rate or remove the room to select a replacement.</p>
@@ -242,7 +253,7 @@ function HotelSelection({ selectedPackage }: { selectedPackage: QuotationPackage
 										</Button>
 									</>
 								)}
-								{selected && selected.price !== room.price && (
+								{selected && room.enabled && !priceError(room.price) && selected.price !== room.price && (
 									<p>Catalog rate {formatCurrency(room.price)} per pax. Remove and select this room again to use the current price.</p>
 								)}
 							</div>
@@ -386,6 +397,7 @@ function AddOnSection() {
 								variant="ghost"
 								size="icon"
 								className="text-destructive hover:text-destructive/90 h-9 w-9 mt-6 lg:mt-0"
+								aria-label={`Remove add-on ${index + 1}`}
 								onClick={() => remove(index)}
 							>
 								<Trash2 className="h-4 w-4" />
@@ -530,6 +542,7 @@ function DiscountSection() {
 								variant="ghost"
 								size="icon"
 								className="text-destructive hover:text-destructive/90 h-9 w-9 mt-6 lg:mt-0"
+								aria-label={`Remove discount ${index + 1}`}
 								onClick={() => remove(index)}
 							>
 								<Trash2 className="h-4 w-4" />
@@ -723,6 +736,9 @@ export default function QuotationBuilder({
 	});
 
 	const { setValue, handleSubmit, trigger } = methods;
+	const [rooms, addons, discounts] = useWatch({ control: methods.control, name: ["selected_rooms", "adds_ons", "discounts"] });
+	const pricing = draftPricing(rooms, addons, discounts);
+	const [showBreakdown, setShowBreakdown] = useState(false);
 	const packageId = useWatch({ control: methods.control, name: "package_id" });
 	const selectedPackage = packageOptions.find(pkg => pkg._id === packageId) ?? null;
 	const target = packageChange?.kind === "review"
@@ -946,7 +962,9 @@ export default function QuotationBuilder({
 	};
 
 	return (
-		<div className="workspace-page max-w-7xl space-y-4 wrap-anywhere animate-slideIn [&_:focus]:scroll-my-24">
+		<div className={`workspace-page max-w-7xl space-y-4 wrap-anywhere animate-slideIn [&_:focus]:scroll-mt-24 xl:[&_:focus]:scroll-mb-24 ${
+			showBreakdown && pricing.status === "ready" ? "max-xl:[&_:focus]:scroll-mb-64" : "max-xl:[&_:focus]:scroll-mb-32"
+		}`}>
 			<div className="flex items-center gap-4">
 				<Button asChild variant="ghost" size="icon">
 					<Link href="/quotations" aria-label="Back to quotations">
@@ -1431,7 +1449,7 @@ export default function QuotationBuilder({
 
 								<FlightSelection selectedPackage={selectedPackage} />
 
-								<HotelSelection selectedPackage={selectedPackage} />
+								<HotelSelection selectedPackage={selectedPackage} revisionEnabled={revisionEnabled} />
 								{revisionEnabled && <Button type="button" variant="outline" className="h-auto max-w-full whitespace-normal" onClick={reviewLatestPackage} disabled={isReviewing}>Review latest catalog</Button>}
 								</>}
 							</div>
@@ -1526,11 +1544,37 @@ export default function QuotationBuilder({
 							{selectionMode === "retain" ? revisionSource?.saved_document.package_snapshot?.name || "Package not recorded" : selectedPackage?.name || "No package selected"}
 						</p>
 					</div>
-					<div className="flex flex-wrap items-center justify-between gap-1 text-sm xl:block xl:space-y-1 xl:rounded-lg xl:bg-accent xl:p-4 xl:text-accent-foreground">
-						<span>{initialData ? "Saved total" : "Total"}</span>
-						<strong className="block tabular-nums xl:text-lg">
-							{initialData ? formatCurrency(initialData.saved_document.total_amount) : "Available after save"}
-						</strong>
+					<div className="space-y-2 text-sm wrap-anywhere tabular-nums">
+						<div id="draft-breakdown" className={showBreakdown ? "block" : "hidden xl:block"}>
+							{pricing.status === "ready" && (
+								<dl className="space-y-2 pb-2">
+									<div className="flex justify-between gap-2"><dt>Rooms · {pricing.pax} pax</dt><dd>{formatCurrency(pricing.rooms)}</dd></div>
+									<div className="flex justify-between gap-2"><dt>Add-ons</dt><dd>{formatCurrency(pricing.addons)}</dd></div>
+									<div className="flex justify-between gap-2"><dt>Discounts</dt><dd>{formatCurrency(pricing.discounts)}</dd></div>
+								</dl>
+							)}
+						</div>
+						{initialData && (
+							<p className="flex justify-between gap-2 text-muted-foreground">
+								<span>Saved total</span>
+								<span>{formatCurrency(initialData.saved_document.total_amount)}</span>
+							</p>
+						)}
+						<div className="flex items-center justify-between gap-2 xl:rounded-lg xl:bg-accent xl:p-4 xl:text-accent-foreground">
+							<div role="status" aria-atomic="true">
+								Draft total
+								<strong className="block xl:text-lg">
+									{pricing.status === "ready" ? formatCurrency(pricing.total)
+										: pricing.status === "empty" ? "Select a room" : "Check prices and quantities"}
+								</strong>
+							</div>
+							{pricing.status === "ready" && (
+								<Button type="button" variant="outline" className="min-h-11 xl:hidden" aria-controls="draft-breakdown"
+									aria-expanded={showBreakdown} onClick={() => setShowBreakdown(!showBreakdown)}>
+									{showBreakdown ? "Hide details" : "Breakdown"}
+								</Button>
+							)}
+						</div>
 					</div>
 				</aside>
 			</form>

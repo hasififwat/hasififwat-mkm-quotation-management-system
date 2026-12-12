@@ -46,3 +46,36 @@ for (const section of ["adds_ons", "discounts"]) {
     assert.equal(quotationFormSchema.parse(data)[section][0].price, 0);
   });
 }
+
+const { draftPricing } = load(path.join(repo, "src/domain/quotation-pricing.ts"));
+const rooms = [{ price: 1200, pax: 3 }, { price: 888.29, pax: 2 }];
+
+test("draft totals use quoted cents, room passengers and signed adjustments", () => {
+  const result = draftPricing(rooms, [{ price: 12.35, pax: 3 }], [{ price: 5.19, pax: 2 }]);
+  assert.equal(result.status, "ready");
+  assert.equal(result.pax, 5);
+  assert.equal(result.rooms, 5376.58);
+  assert.equal(result.addons, 37.05);
+  assert.equal(result.discounts, -10.38);
+  assert.equal(result.total, 5403.25);
+});
+
+test("absence, free rooms and negative balances stay distinct", () => {
+  assert.equal(draftPricing([], [{ price: 42, pax: 1 }]).status, "empty");
+  const free = [{ price: 0, pax: 1 }];
+  assert.equal(draftPricing(free).total, 0);
+  assert.equal(draftPricing(free, [], [{ price: 0.29, pax: 3 }]).total, -0.87);
+});
+
+test("invalid prices, counts and unsafe cents never yield a partial total", () => {
+  for (const line of [
+    ...[NaN, Infinity, -1, 1.005, Number.MAX_SAFE_INTEGER].map(price => ({ price, pax: 1 })),
+    ...[NaN, 0, -1, 1.5, Infinity].map(pax => ({ price: 1, pax })),
+  ]) {
+    for (const result of [draftPricing([...rooms, line]), draftPricing(rooms, [line]), draftPricing(rooms, [], [line])]) {
+      assert.equal(result.status, "invalid");
+      assert.equal(result.total, undefined);
+    }
+  }
+  assert.equal(draftPricing([{ price: 9e13, pax: 1 }], [{ price: 1e12, pax: 1 }]).status, "invalid");
+});
