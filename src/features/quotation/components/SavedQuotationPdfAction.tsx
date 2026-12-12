@@ -8,7 +8,7 @@ import type { Id } from "convex/_generated/dataModel";
 
 import { Button } from "~/components/ui/button";
 
-import { issuedPdfSectionId } from "./SavedQuotationPdf";
+import { issuedPdfSectionId, quotationPdfUrl } from "./SavedQuotationPdf";
 
 export function SavedQuotationPdfAction({
   revisionId,
@@ -22,14 +22,14 @@ export function SavedQuotationPdfAction({
   variant?: "default" | "outline";
 }) {
   const status = useQuery(api.quotationPdfArtifacts.status, { revision_id: revisionId });
-  const pdfUrl = `/api/quotations/${encodeURIComponent(revisionId)}/pdf`;
+  const reconstructed = status?.kind === "ready" && status.provenance === "legacy_reconstruction";
 
   return (
     <Button variant={variant} size="sm" asChild>
       {status?.kind === "ready" ? (
-        <a href={pdfUrl} target="_blank" rel="noopener noreferrer" aria-label={`Open PDF for ${reference}`}>
+        <a href={quotationPdfUrl(revisionId)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${reconstructed ? "reconstructed " : ""}PDF for ${reference}`}>
           <ExternalLink aria-hidden="true" />
-          PDF
+          {reconstructed ? "Reconstructed PDF" : "PDF"}
         </a>
       ) : (
         <Link
@@ -42,7 +42,7 @@ export function SavedQuotationPdfAction({
           } : undefined}
         >
           <FileText aria-hidden="true" />
-          PDF
+          PDF status
         </Link>
       )}
     </Button>

@@ -1,3 +1,8 @@
+export function revisionLabel(current: boolean, archived: boolean) {
+  if (archived) return current ? "Archived" : "Archived · Historical";
+  return current ? "Current" : "Historical";
+}
+
 export function revisionDate(value: string | null | undefined) {
   if (!value || !Number.isFinite(Date.parse(value))) return "Not recorded";
   return new Intl.DateTimeFormat("en-MY", {dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kuala_Lumpur"}).format(new Date(value));
