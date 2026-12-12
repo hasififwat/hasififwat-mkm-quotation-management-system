@@ -341,46 +341,56 @@ export const count = query({
 	},
 });
 
+async function duplicateGroups(ctx: Pick<QueryCtx, "db">) {
+	const groups = new Map<string, Doc<"quotations">[]>();
+	for (const q of await readCurrentQuotations(ctx)) {
+		if (q.family_id || q.frozen_document || q.document_schema_version !== undefined) continue;
+		const key = JSON.stringify([q.client_name, q.package_id, q.flight_id, q.total_amount]);
+		const group = groups.get(key);
+		if (group) group.push(q);
+		else groups.set(key, [q]);
+	}
+	return Array.from(groups.values()).filter(group => group.length > 1);
+}
+
+async function compareDuplicates(ctx: Pick<QueryCtx, "db">, group: Doc<"quotations">[]) {
+	const first = group[0];
+	const candidates = await Promise.all(group.map(async q => {
+		const items = await ctx.db.query("quotation_items")
+			.withIndex("by_quotation_id", index => index.eq("quotation_id", q._id))
+			.collect();
+		return {
+			id: q._id,
+			reference: quotationReference(q),
+			createdAt: q.created_at,
+			packageName: q.package_snapshot?.name,
+			flight: q.flight_snapshot,
+			notes: q.notes,
+			items: items.map(item => ({
+				id: item._id,
+				type: item.item_type,
+				description: item.description,
+				quantity: item.quantity,
+				price: item.original_price ?? item.unit_price,
+			})),
+			updatedAt: q.updated_at,
+		};
+	}));
+	const comparison = {
+		clientName: first.client_name,
+		packageId: first.package_id,
+		flightId: first.flight_id,
+		totalAmount: first.total_amount,
+		candidates,
+	};
+	return { ...comparison, reviewToken: await snapshotRefreshToken(comparison) };
+}
+
 export const findDuplicates = query({
 	args: {},
 	handler: async (ctx) => {
 		await requireQuotationActor(ctx);
-		const allQuotations = await readCurrentQuotations(ctx);
-
-		// Group by (client_name, package_id, flight_id, total_amount)
-		const groups = new Map<
-			string,
-			(typeof allQuotations)[number][]
-		>();
-
-		for (const q of allQuotations.filter(q => !q.family_id && !q.frozen_document && q.document_schema_version === undefined)) {
-			const key = `${q.client_name}|${q.package_id}|${q.flight_id}|${q.total_amount}`;
-			if (!groups.has(key)) {
-				groups.set(key, []);
-			}
-			groups.get(key)!.push(q);
-		}
-
-		// Return only groups with duplicates (2 or more items)
-		const duplicateGroups = Array.from(groups.entries())
-			.filter(([_, items]) => items.length > 1)
-			.map(([key, items]) => {
-				const [clientName, packageId, flightId, totalAmount] =
-					key.split("|");
-				return {
-					clientName,
-					packageId,
-					flightId,
-					totalAmount: Number.parseFloat(totalAmount),
-					candidates: items.map((q) => ({
-						id: q._id,
-						reference: quotationReference(q),
-						createdAt: q.created_at,
-					})),
-				};
-			});
-
-		return duplicateGroups;
+		return Promise.all((await duplicateGroups(ctx)).map(group => compareDuplicates(ctx, group)));
 	},
 });
 
@@ -1732,13 +1742,19 @@ export const repairStaleFlightIds = mutation({
 
 
 export const archiveQuotation = mutation({
-	args: { id: v.id("quotations") },
+	args: { id: v.id("quotations"), duplicateReviewToken: v.optional(v.string()) },
 	handler: async (ctx, args) => {
 		await requireQuotationActor(ctx);
 		await assertLegacyWritesAllowed(ctx);
 		const quotation = await ctx.db.get(args.id);
 		if (!quotation) throw new Error("Quotation not found");
 		assertMutableLegacyQuotation(quotation);
+		if (args.duplicateReviewToken !== undefined) {
+			const group = (await duplicateGroups(ctx)).find(rows => rows.some(row => row._id === args.id));
+			if (!group || (await compareDuplicates(ctx, group)).reviewToken !== args.duplicateReviewToken) {
+				throw new ConvexError("The duplicate group changed. Compare the saved quotations again.");
+			}
+		}
 		await ctx.db.patch(args.id, { archived: true, updated_at: new Date().toISOString() });
 		return { id: args.id };
 	},

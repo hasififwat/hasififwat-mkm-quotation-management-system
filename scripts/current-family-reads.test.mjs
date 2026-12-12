@@ -157,10 +157,45 @@ test('duplicate suggestions keep each legacy reference and saved date with its I
   }
   const suggestions = await quotations.findDuplicates._handler(s.ctx, {});
   assert.equal(suggestions.length, 1);
-  assert.deepEqual(plain(suggestions[0]).candidates, [
+  assert.deepEqual(plain(suggestions[0]).candidates.map(({ id, reference, createdAt }) => ({ id, reference, createdAt })), [
     { id: 'legacy-newer', reference: '1448H-0041-R1', createdAt: '2026-11-22' },
     { id: 'legacy-older', reference: '1448H-0042', createdAt: '2026-11-21' },
   ]);
+});
+
+test('duplicate review binds equal totals to saved allocations and rejects a stale decision', async () => {
+  const s = state();
+  const pkg = await create(s, form());
+  const payload = await reviewedQuote(s, pkg, s.tables.package_flights[0]._id);
+  for (const pax of [1, 2]) {
+    await quotations.create._handler(s.ctx, { payload: {
+      ...payload, request_key: randomUUID(), selected_rooms: [{ room_type: 'Quad', pax, price: 100 }],
+      adds_ons: [{ name: 'Transfer', price: 300 - pax * 100, pax: 1 }], discounts: [],
+    } });
+  }
+  const read = async () => plain(await quotations.findDuplicates._handler(s.ctx, {}));
+  const [group] = await read();
+  assert.equal(group.totalAmount, 300);
+  assert.deepEqual(group.candidates.map(row => row.items.map(i => [i.type, i.quantity, i.price])), [
+    [['room', 1, 100], ['addon', 1, 200]], [['room', 2, 100], ['addon', 1, 100]],
+  ]);
+  const archive = (index, duplicateReviewToken) => quotations.archiveQuotation._handler(s.ctx, {
+    id: group.candidates[index].id, duplicateReviewToken,
+  });
+  const receipts = plain(s.tables.quotation_create_receipts);
+  assert.equal(receipts.length, 2);
+  s.tables.quotations[1].document_schema_version = 1;
+  assert.deepEqual(await read(), []);
+  await assert.rejects(archive(1, group.reviewToken), /Immutable quotation/);
+  delete s.tables.quotations[1].document_schema_version;
+  s.tables.quotation_items[1].description = 'Updated transfer';
+  await assert.rejects(archive(1, group.reviewToken), /group changed/);
+  const [fresh] = await read();
+  await archive(1, fresh.reviewToken);
+  await assert.rejects(archive(0, fresh.reviewToken), /group changed/);
+  assert.deepEqual(await read(), []);
+  assert.deepEqual(s.tables.quotations.map(q => !!q.archived), [false, true]);
+  assert.deepEqual(plain(s.tables.quotation_create_receipts), receipts);
 });
 
 test('ungrouped legacy compatibility and canonical client pagination survive alias suppression', async () => {
