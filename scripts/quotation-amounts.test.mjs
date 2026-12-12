@@ -20,6 +20,18 @@ function form(section, price) {
 }
 
 for (const section of ["adds_ons", "discounts"]) {
+  test(`${section} requires whole positive passenger counts on each row`, () => {
+    const data = form(section, 12.35);
+    for (const pax of [NaN, 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      data[section][1] = { name: "Group", price: 5.19, pax };
+      const result = quotationFormSchema.safeParse(data);
+      assert.equal(result.success, false, String(pax));
+      assert.equal(result.error.issues[0].path.join("."), `${section}.1.pax`);
+    }
+    data[section][1].pax = 3;
+    assert.deepEqual(quotationFormSchema.parse(data)[section], data[section]);
+  });
+
   for (const price of [0, 0.01, 0.25, 10, 10.25, 1234.56]) {
     test(`${section} accepts numeric amount ${price} without changing cents or zero`, () => {
       const parsed = quotationFormSchema.parse(form(section, price));
