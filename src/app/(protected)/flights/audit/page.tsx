@@ -1,23 +1,24 @@
 "use client";
 
 import { api } from "convex/_generated/api";
-import { useQuery } from "convex/react";
-import { Plane, Search } from "lucide-react";
+import { useQueries } from "convex/react";
 import { useMemo, useState } from "react";
-import { TableSkeletonRows } from "~/components/loading/TableSkeletonRows";
-import { Badge } from "~/components/ui/badge";
-import { Input } from "~/components/ui/input";
+import { Button } from "~/components/ui/button";
+import { Card } from "~/components/ui/card";
+import { ListStatus } from "~/components/ui/list-controls";
+import { ListPageLayout } from "~/components/ui/list-page-layout";
 import { Skeleton } from "~/components/ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "~/components/ui/tooltip";
+import { TableToolbar } from "~/components/ui/table-toolbar";
+import { TooltipProvider } from "~/components/ui/tooltip";
+import FlightListings, { type SavedFlights } from "~/features/flights/FlightListings";
 
+const auditQuery = { flights: { query: api.packageFlights.listAll, args: {} } };
 const SOURCE_OPTIONS = ["all", "sync", "manual"] as const;
 type SourceFilter = (typeof SOURCE_OPTIONS)[number];
 
 export default function FlightAuditPage() {
-  const flights = useQuery(api.packageFlights.listAll);
-  const isLoading = flights === undefined;
-
+  const result: SavedFlights | Error | undefined = useQueries(auditQuery).flights;
+  const flights = result instanceof Error ? undefined : result;
   const [search, setSearch] = useState("");
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>("all");
   const [seasonFilter, setSeasonFilter] = useState("all");
@@ -45,161 +46,79 @@ export default function FlightAuditPage() {
     }) ?? [];
   }, [flights, search, sourceFilter, seasonFilter]);
 
-  const syncCount   = flights?.filter((f) => (f.source ?? "manual") === "sync").length;
-  const manualCount = flights?.filter((f) => (f.source ?? "manual") === "manual").length;
+  const sources = {
+    all: { label: "All flights", count: flights?.length },
+    sync: { label: "Synced", count: flights?.filter(f => f.source === "sync").length },
+    manual: { label: "Manual", count: flights?.filter(f => (f.source ?? "manual") === "manual").length },
+  };
 
   return (
-    <div className="workspace-page max-w-7xl space-y-6 animate-fadeIn">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <Plane className="w-6 h-6 text-muted-foreground" />
-        <div>
-          <h2 className="wrap-anywhere text-xl font-bold tracking-tight md:text-2xl">Flight Audit</h2>
-          <p className="text-sm text-muted-foreground">All flights in the database</p>
-        </div>
-      </div>
-
-      {/* Summary tiles */}
-      <p role="status" className="sr-only">
-        {isLoading ? "Loading flight audit…" : ""}
-      </p>
-      <div className="grid grid-cols-3 gap-3">
-        <div className="rounded-lg border p-4 text-center">
-          {isLoading ? <Skeleton aria-hidden="true" className="mx-auto h-8 w-12" /> : (
-            <p className="text-2xl font-bold">{flights.length}</p>
-          )}
-          <p className="text-xs text-muted-foreground mt-0.5">Total flights</p>
-        </div>
-        <div className="rounded-lg border bg-blue-50 dark:bg-blue-950/20 p-4 text-center">
-          {isLoading ? <Skeleton aria-hidden="true" className="mx-auto h-8 w-12" /> : (
-            <p className="text-2xl font-bold text-blue-700 dark:text-blue-400">{syncCount}</p>
-          )}
-          <p className="text-xs text-muted-foreground mt-0.5">From MFF sync</p>
-        </div>
-        <div className="rounded-lg border bg-amber-50 dark:bg-amber-950/20 p-4 text-center">
-          {isLoading ? <Skeleton aria-hidden="true" className="mx-auto h-8 w-12" /> : (
-            <p className="text-2xl font-bold text-amber-700 dark:text-amber-400">{manualCount}</p>
-          )}
-          <p className="text-xs text-muted-foreground mt-0.5">Manually added</p>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="flex flex-wrap gap-3">
-        <div className="relative flex-1 min-w-48">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-          <Input
-            className="pl-9"
-            placeholder="Search package, sector, date…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-        </div>
-
-        {/* Source filter tabs */}
-        <div className="flex rounded-md border overflow-hidden text-sm">
-          {SOURCE_OPTIONS.map((opt) => (
-            <button
-              key={opt}
-              type="button"
-              onClick={() => setSourceFilter(opt)}
-              className={`px-3 py-1.5 capitalize transition-colors ${
-                sourceFilter === opt
-                  ? "bg-primary text-primary-foreground"
-                  : "hover:bg-muted/50"
-              }`}
-            >
-              {opt === "all" ? "All sources" : opt}
-            </button>
-          ))}
-        </div>
-
-        {/* Season filter */}
-        <select
-          value={seasonFilter}
-          onChange={(e) => setSeasonFilter(e.target.value)}
-          className="rounded-md border px-3 py-1.5 text-sm bg-background"
-        >
-          {seasons.map((s) => (
-            <option key={s} value={s}>
-              {s === "all" ? "All seasons" : s}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* Table */}
-      <div className="overflow-hidden rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Package</TableHead>
-              <TableHead>Season</TableHead>
-              <TableHead>Airline</TableHead>
-              <TableHead>Departure</TableHead>
-              <TableHead>Dep. Sector</TableHead>
-              <TableHead>Return</TableHead>
-              <TableHead>Ret. Sector</TableHead>
-              <TableHead>Source</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody aria-busy={isLoading}>
-            {isLoading ? (
-              <TableSkeletonRows columns={8} />
-            ) : filtered.length === 0 ? (
-              <TableRow>
-                <TableCell colSpan={8} className="text-center text-muted-foreground py-10">
-                  No flights found
-                </TableCell>
-              </TableRow>
-            ) : null}
-            {filtered
-              .slice()
-              .sort((a, b) => a.package_name.localeCompare(b.package_name) || a.departure_date.localeCompare(b.departure_date))
-              .map((f) => {
-                const source = f.source ?? "manual";
-                return (
-                  <TableRow key={f._id}>
-                    <TableCell className="min-w-36 max-w-64 whitespace-normal wrap-anywhere text-sm font-medium">{f.package_name}</TableCell>
-                    <TableCell className="max-w-40 whitespace-normal wrap-anywhere text-xs text-muted-foreground">{f.package_season}</TableCell>
-                    <TableCell className="max-w-40 whitespace-normal wrap-anywhere text-sm">{f.flight || <span className="text-muted-foreground/50">—</span>}</TableCell>
-                    <TableCell className="text-sm tabular-nums">{f.departure_date}</TableCell>
-                    <TableCell className="max-w-40 whitespace-normal wrap-anywhere font-mono text-xs">{f.departure_sector}</TableCell>
-                    <TableCell className="text-sm tabular-nums">{f.return_date}</TableCell>
-                    <TableCell className="max-w-40 whitespace-normal wrap-anywhere font-mono text-xs">{f.return_sector}</TableCell>
-                    <TableCell>
-                      <TooltipProvider>
-                        <Tooltip>
-                          <TooltipTrigger>
-                            <Badge
-                              variant="outline"
-                              className={source === "sync"
-                                ? "text-blue-600 border-blue-300 bg-blue-50 dark:bg-blue-950/30 cursor-default"
-                                : "text-amber-600 border-amber-300 bg-amber-50 dark:bg-amber-950/30 cursor-default"}
-                            >
-                              {source}
-                            </Badge>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            {source === "sync"
-                              ? "Added by MFF sync — managed automatically"
-                              : "Manually added — not affected by sync"}
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                    </TableCell>
-                  </TableRow>
-                );
-              })}
-          </TableBody>
-        </Table>
-      </div>
-
-      {flights && filtered.length > 0 && (
-        <p className="text-xs text-muted-foreground text-right">
-          Showing {filtered.length} of {flights.length} flights
-        </p>
+    <ListPageLayout title="Flight Audit" description="Review saved flights added manually or synced from MFF.">
+      {result instanceof Error ? (
+        <Card className="py-0">
+          <ListStatus kind="error">Could not load saved flights. Reload to try again.</ListStatus>
+        </Card>
+      ) : (
+        <>
+          <div role="group" aria-label="Filter by source" className="flex flex-wrap gap-2">
+            {SOURCE_OPTIONS.map(source => (
+              <Button
+                key={source}
+                variant="ghost"
+                aria-pressed={sourceFilter === source}
+                className="scroll-mt-24 px-2 tabular-nums aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+                onClick={() => setSourceFilter(source)}
+              >
+                {sources[source].label}
+                {sources[source].count ?? <Skeleton className="h-4 w-5" />}
+              </Button>
+            ))}
+          </div>
+          <Card className="@container min-w-0 gap-0 overflow-hidden py-0">
+            <TableToolbar search={{
+              label: "Search saved flights by package, sector, airline or departure date",
+              placeholder: "Package, sector, airline or departure date",
+              value: search,
+              onChange: event => setSearch(event.target.value),
+              isLoading: !flights,
+            }}>
+              <select
+                aria-label="Season"
+                value={seasonFilter}
+                onChange={event => setSeasonFilter(event.target.value)}
+                className="h-9 max-w-full scroll-mt-24 rounded-md border border-input bg-card px-3 text-sm @lg:max-w-48"
+              >
+                {seasons.map(season => (
+                  <option key={season} value={season}>{season === "all" ? "All seasons" : season}</option>
+                ))}
+              </select>
+            </TableToolbar>
+            {!flights ? (
+              <>
+                <ListStatus kind="loading">Loading flight audit…</ListStatus>
+                <Skeleton className="m-4 h-20" />
+              </>
+            ) : (
+              <>
+                {filtered.length ? (
+                  <TooltipProvider>
+                    <FlightListings preview={false} data={filtered.toSorted((a, b) =>
+                      a.package_name.localeCompare(b.package_name) || a.departure_date.localeCompare(b.departure_date)
+                    )} />
+                  </TooltipProvider>
+                ) : (
+                  <div className="p-8 text-center text-sm text-muted-foreground">
+                    <ListStatus kind="empty">{flights.length ? "No flights match these filters." : "No saved flights."}</ListStatus>
+                  </div>
+                )}
+                <p role="status" className="border-t px-4 py-3 text-right text-xs text-muted-foreground tabular-nums">
+                  Showing {filtered.length} of {flights.length} flights
+                </p>
+              </>
+            )}
+          </Card>
+        </>
       )}
-    </div>
+    </ListPageLayout>
   );
 }

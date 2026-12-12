@@ -4,30 +4,35 @@ import Papa from "papaparse";
 import type React from "react";
 import { useRef, useState } from "react";
 import { Button } from "~/components/ui/button";
+import { Card } from "~/components/ui/card";
+import { ListStatus } from "~/components/ui/list-controls";
+import { ListPageLayout } from "~/components/ui/list-page-layout";
 import FlightListings from "./FlightListings";
 import type { FlightData } from "./schema";
 
 export default function FlightMaster() {
 	const YEAR_KEY = "2026/2027";
 
-	const [_flights, setFlights] = useState<FlightData[]>([]);
+	const [flights, setFlights] = useState<FlightData[]>();
 	const [pendingImports, setPendingImports] = useState(0);
-	const [_searchTerm, _setSearchTerm] = useState("");
-	// Fix: Added useRef to handle hidden file input trigger as Button does not support asChild
-	const _fileInputRef = useRef<HTMLInputElement>(null);
+	const [readFailed, setReadFailed] = useState(false);
+	const fileInput = useRef<HTMLInputElement>(null);
 
-	const _handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+	const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
 		const file = e.target.files?.[0];
 		if (!file) return;
 
+		setReadFailed(false);
 		setPendingImports((pending) => pending + 1);
 		const finishImport = () => setPendingImports((pending) => pending - 1);
 		Papa.parse(file, {
-			// This function runs on every header name found
-
 			complete: (results) => {
 				finishImport();
 				const columns = results.data[5] as string[];
+				if (!columns) {
+					setReadFailed(true);
+					return;
+				}
 				const filteredColumns = columns.filter(
 					(col, index) =>
 						col === "MONTH" ||
@@ -164,39 +169,46 @@ export default function FlightMaster() {
 						row.pakej,
 				);
 
-				//add incremental no. to each row
-
-				// setFlights(tableData as FlightRecord[]);
-				// uploadFlightSchedule(tableData);
-				// tableData = tableData.filter((row) => Object.keys(row).length > 0);
-				// setFlights(tableData as FlightRecord[]);
 				setFlights(filteredFinalTableData);
 			},
-			error: finishImport,
+			error: () => {
+				finishImport();
+				setReadFailed(true);
+			},
 		});
 	};
 
-	const _handleClear = () => {
-		if (confirm("Clear all master flight records?")) {
-			setFlights([]);
-		}
-	};
-
 	return (
-		<div>
-			<input
-				ref={_fileInputRef}
-				onChange={_handleFileUpload}
-				type="file"
-				accept=".csv"
-				hidden
-			/>
-			<Button onClick={() => _fileInputRef.current?.click()}>
-				Import Schedule
-			</Button>
-			<div className="mt-4">
-				<FlightListings data={_flights} isLoading={pendingImports > 0} />
-			</div>
-		</div>
+		<ListPageLayout
+			title="Flights"
+			description="Preview a CSV file here. Saved flights in Flight Audit stay unchanged."
+			primaryAction={
+				<Button className="scroll-mt-24" onClick={() => fileInput.current?.click()}>
+					Preview CSV
+				</Button>
+			}
+		>
+			<input ref={fileInput} onChange={handleFileUpload} type="file" accept=".csv" hidden />
+			<Card className="@container min-w-0 gap-0 overflow-hidden py-0">
+				<div className="flex flex-wrap items-center justify-between gap-2 border-b p-4">
+					<h3 className="text-sm font-semibold">CSV preview</h3>
+					<p role="status" className="text-sm text-muted-foreground tabular-nums">
+						{pendingImports > 0 ? "Reading CSV…" : flights && `${flights.length} ${flights.length === 1 ? "flight" : "flights"} · Unsaved`}
+					</p>
+				</div>
+				{readFailed && (
+					<ListStatus kind="error">Could not read the schedule. Check the CSV file and try again.</ListStatus>
+				)}
+				{flights?.length ? (
+					<FlightListings preview data={flights} />
+				) : !readFailed && pendingImports === 0 && (
+					<div className="p-8 text-center text-sm text-muted-foreground">
+						<ListStatus kind="empty">
+							{flights ? "No flights found. Check the schedule headings and required fields." : "Choose a CSV file to preview its flights."}
+						</ListStatus>
+					</div>
+				)}
+			</Card>
+		</ListPageLayout>
 	);
 }
