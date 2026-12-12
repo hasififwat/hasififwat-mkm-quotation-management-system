@@ -70,14 +70,14 @@ export default function FlightAuditPage() {
                 onClick={() => setSourceFilter(source)}
               >
                 {sources[source].label}
-                {sources[source].count ?? <Skeleton className="h-4 w-5" />}
+                {flights ? <span>{sources[source].count}</span> : <Skeleton className="h-4 w-5" />}
               </Button>
             ))}
           </div>
-          <Card className="@container min-w-0 gap-0 overflow-hidden py-0">
+          <Card className="@container min-w-0 gap-0 overflow-hidden py-0 [&_input]:scroll-mt-24">
             <TableToolbar search={{
               label: "Search saved flights by package, sector, airline or departure date",
-              placeholder: "Package, sector, airline or departure date",
+              placeholder: "Search saved flights",
               value: search,
               onChange: event => setSearch(event.target.value),
               isLoading: !flights,
