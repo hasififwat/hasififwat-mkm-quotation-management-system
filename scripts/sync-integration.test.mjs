@@ -248,3 +248,21 @@ test('an approved removal-only import can remove the last departure', async () =
   assert.deepEqual(departures(packageId), []);
   assert.deepEqual(departures(otherPackageId), ['2027-01-01']);
 });
+
+test('an intervening flight add or package year change prevents a stale replacement', async () => {
+  for (const conflict of ['departure', 'year']) {
+    const {s, packageId, review, apply, departures} = await scheduleFixture();
+    const plan = await review(scheduleCsv('UMJ', 3));
+    if (conflict === 'year') await s.ctx.db.patch(packageId, {year:'2025/2026'});
+    else await flights.addFlight._handler(s.ctx, {
+      package_id:packageId, month:'JAN', departure_date:'2027-01-03', return_date:'2027-01-12',
+      departure_sector:'MANUAL', return_sector:'JED-KUL',
+    });
+    const before = departures(packageId);
+    const result = await apply(plan);
+    assert.equal(result.flightsAdded, 0);
+    assert.match(result.errors[0], /departures changed/);
+    assert.match(result.errors[1], /Skipped removal/);
+    assert.deepEqual(departures(packageId), before);
+  }
+});

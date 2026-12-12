@@ -365,6 +365,7 @@ export function buildSyncPlan(
       if (row.status === "edited") {
         flightsToUpdate.push({
           kind: "update",
+          year: SYNC_YEAR,
           db_flight_id: row.db_flight_id,
           expected_edit_token: row.expected_edit_token,
           db_package_id: row.db_package_id,
@@ -381,6 +382,7 @@ export function buildSyncPlan(
       }
       flightsToAdd.push({
         kind: "add",
+        year: SYNC_YEAR,
         db_package_id: row.db_package_id,
         package_name: row.package_name,
         season: row.season,
@@ -397,6 +399,7 @@ export function buildSyncPlan(
       const key = `${row.package_name.trim().toUpperCase()}|${row.season.trim().toUpperCase()}`;
       flightsToAdd.push({
         kind: "add",
+        year: SYNC_YEAR,
         db_package_id: "",
         package_name: row.package_name,
         season: row.season,

@@ -420,6 +420,7 @@ export default function PackageSyncPage() {
       }
       try {
         await addFlight({
+          reviewedPackage: { name: spec.package_name, season: spec.season, year: spec.year },
           package_id: packageId as Id<"packages">,
           month: spec.month,
           dep_flight: airlineName(spec.row.airline) || undefined,

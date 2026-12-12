@@ -28,10 +28,24 @@ export const addFlight = mutation({
     return_date: v.string(),
     return_sector: v.string(),
     source: v.optional(v.union(v.literal("sync"), v.literal("manual"))),
+    reviewedPackage: v.optional(v.object({ name: v.string(), season: v.string(), year: v.string() })),
   },
   handler: async (ctx, args) => {
     await requireFlightAccess(ctx);
     requireFlightDates(args);
+    if (args.reviewedPackage) {
+      const expected = args.reviewedPackage;
+      const pkg = await ctx.db.get(args.package_id);
+      const departures = await ctx.db.query("package_flights")
+        .withIndex("by_package_id", q => q.eq("package_id", args.package_id)).collect();
+      if (!pkg || pkg.name !== expected.name || pkg.year !== expected.year || pkg.season !== expected.season ||
+        departures.some(f => f.departure_date === args.departure_date && f.return_date === args.return_date)) {
+        throw new ConvexError({
+          code: "FLIGHT_SYNC_CONFLICT",
+          message: "The package or its departures changed. Review the retained files again before applying.",
+        });
+      }
+    }
     const now = new Date().toISOString();
     const id = await ctx.db.insert("package_flights", {
       package_id: args.package_id,

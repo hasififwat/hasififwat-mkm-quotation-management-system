@@ -104,6 +104,7 @@ export type PackageUpdateSpec = ReviewedPackageApplyIntent & {
 
 export type FlightAddSpec = {
   kind: "add";
+  year: string;
   db_package_id: string;
   package_name: string;
   season: string;
