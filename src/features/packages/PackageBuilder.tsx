@@ -150,22 +150,34 @@ const PackageBuilder: React.FC<PackageBuilderProps> = ({
 
 	const [submissionErrors, setSubmissionErrors] = useState<string[]>([]);
 	const [focusRequest, setFocusRequest] = useState<{ path: FieldPath<IPackageDetailsForm> } | null>(null);
+	const saveErrorRef = useRef<HTMLDivElement>(null);
 	const saveConfirmationRef = useRef<HTMLDivElement>(null);
 	const savedPackageLinkRef = useRef<HTMLAnchorElement>(null);
 
 	useEffect(() => {
-		if (focusRequest) {
+		if (!focusRequest) return;
+		if (focusRequest.path === "year") {
+			formRef.current?.querySelector<HTMLButtonElement>("#year")?.focus();
+		} else {
 			setFocus(focusRequest.path);
+		}
+		const field = document.activeElement;
+		if (field && formRef.current?.contains(field)) {
+			field.scrollIntoView({ block: "center" });
 		}
 	}, [focusRequest, setFocus]);
 
 	useEffect(() => {
+		if (saveErrorRef.current) {
+			saveErrorRef.current.focus({ preventScroll: true });
+			saveErrorRef.current.scrollIntoView({ block: "start" });
+		}
 		const activeElement = document.activeElement;
 		if (saveState.kind === "saved" && (activeElement === document.body || activeElement === formRef.current)) {
 			savedPackageLinkRef.current?.focus({ preventScroll: true });
 			saveConfirmationRef.current?.scrollIntoView({ block: "nearest" });
 		}
-	}, [saveState.kind]);
+	}, [saveState]);
 
 	const onInvalid = (errors: FieldErrors<IPackageDetailsForm>) => {
 		const messages: Array<{ path: string; message: string }> = [];
@@ -200,17 +212,9 @@ const PackageBuilder: React.FC<PackageBuilderProps> = ({
 		if (currentStep === "basic") {
 			const isBasicValid = await trigger(["name", "duration", "year"]);
 			if (!isBasicValid) {
-				const nameValue = getValues("name");
-				if (!nameValue || nameValue.trim().length < 3) {
-					setFocus("name");
-				} else {
-					const durationValue = getValues("duration");
-					if (!durationValue || durationValue.trim().length === 0) {
-						setFocus("duration");
-					} else {
-						formRef.current?.querySelector<HTMLButtonElement>("#year")?.focus();
-					}
-				}
+				const firstInvalid = (["name", "duration", "year"] as const)
+					.find(field => methods.getFieldState(field).invalid);
+				if (firstInvalid) setFocusRequest({ path: firstInvalid });
 				return false;
 			}
 		}
@@ -251,6 +255,7 @@ const PackageBuilder: React.FC<PackageBuilderProps> = ({
 	const navigateToStep = (step: Step) => {
 		flushSync(() => {
 			setCurrentStep(step);
+			setSubmissionErrors([]);
 			setStepsOpen(false);
 		});
 		const form = formRef.current;
@@ -384,7 +389,7 @@ const PackageBuilder: React.FC<PackageBuilderProps> = ({
 		const key = settingKey as "hotels" | "rooms" | "inclusions" | "exclusions";
 
 		return (
-			<div className="col-start-2 row-start-1 row-span-full items-center justify-end flex">
+			<div className="flex @sm/card-header:col-start-2 @sm/card-header:row-start-1 @sm/card-header:row-span-full @sm/card-header:justify-end">
 				<ImportSettingModal
 					title={importMeta[key].title}
 					description={importMeta[key].description}
@@ -438,7 +443,7 @@ const PackageBuilder: React.FC<PackageBuilderProps> = ({
 						ref={formRef}
 						tabIndex={-1}
 						aria-label={STEPS[currentIndex].label}
-						className="flex min-w-0 scroll-mt-32 flex-col gap-6 @min-[52rem]:col-start-1 @min-[52rem]:row-start-1 @min-[52rem]:scroll-mt-20"
+						className="flex min-w-0 wrap-anywhere [&_:is(input,button,a)]:scroll-mt-24 scroll-mt-32 flex-col gap-6 @min-[52rem]:col-start-1 @min-[52rem]:row-start-1 @min-[52rem]:scroll-mt-20"
 						noValidate
 						onSubmit={(event) => {
 							if (currentStep !== "preview" || saveBlocked) {
@@ -449,11 +454,11 @@ const PackageBuilder: React.FC<PackageBuilderProps> = ({
 						}}
 					>
 						{(saveState.kind === "unknown" || saveState.kind === "rejected" || saveState.kind === "conflict") && (
-							<div role="alert" className="rounded-lg border border-destructive p-4 text-sm space-y-3">
+							<div ref={saveErrorRef} tabIndex={-1} role="alert" className="scroll-mt-24 space-y-3 rounded-xl border border-destructive bg-card p-4 text-sm">
 								<p className="font-semibold">{saveState.message}</p>
 								{saveState.kind === "conflict" && <Link className="underline" href={`/packages/edit/${packageId}`} target="_blank" rel="noopener noreferrer">Open latest package in another tab</Link>}
 								{saveState.kind === "unknown" && <p>Saving again is blocked because the first request may have saved. Check Packages in another tab and open the saved record if present. An empty list does not prove the save failed. Download your draft before leaving or reloading this page.</p>}
-								<div className="flex gap-4 items-center">
+								<div className="flex flex-wrap items-center gap-4">
 									<Button type="button" variant="outline" onClick={downloadDraft}>Download complete draft</Button>
 									<a className="underline" href={`/packages?q=${encodeURIComponent(attemptedDraft?.name ?? "")}`} target="_blank" rel="noopener noreferrer">Check Packages in a new tab</a>
 								</div>
@@ -465,7 +470,12 @@ const PackageBuilder: React.FC<PackageBuilderProps> = ({
 								<ul className="list-disc pl-5">{submissionErrors.map((message, index) => <li key={index}>{message}</li>)}</ul>
 							</div>
 						)}
-						<fieldset disabled={saveState.kind === "saving" || saveState.kind === "saved"} className="space-y-6 min-w-0">
+						{saveState.kind !== "saved" && (
+							<p className="text-sm text-muted-foreground">
+								<strong className="text-foreground">Package draft</strong> · Review and save in Preview. Reloading discards unsaved changes.
+							</p>
+						)}
+						<fieldset disabled={saveState.kind === "saving" || saveState.kind === "saved"} className="min-w-0 space-y-6 [&_[data-slot=card-footer]]:flex-wrap [&_[data-slot=card-footer]]:gap-2">
 							<FormProvider {...methods}>
 								<BasicDetails currentStep={currentStep} goToNextStep={goToNextStep} />
 
@@ -496,8 +506,8 @@ const PackageBuilder: React.FC<PackageBuilderProps> = ({
 									goToPreviousStep={goToPreviousStep}
 									renderCardHeader={() =>
 										renderCardHeader(
-											"Rooms",
-											"Specify the room details for the package.",
+											"Room rates (RM)",
+											"Enable rooms and set the price per person.",
 											"rooms",
 										)
 									}

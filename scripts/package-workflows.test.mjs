@@ -139,6 +139,7 @@ test("signed-in schedule import marks only the matching name, season and year gr
   const csv = [
     "Month,Season,Package,Departure,Return,Departure Sector,Return Sector,Code",
     "JAN,PS - DEC,UMJ,1-Jan-2028,12-Jan-2028,KUL-JED,JED-KUL,MH",
+    "JAN,MS - NOV,UMJ,1-Jan-2028,12-Jan-2028,KUL-JED,JED-KUL,MH",
     "JAN,PS - DEC,MAWADDAH,2-Jan-2028,13-Jan-2028,KUL-JED,JED-KUL,MH",
   ].join("\n");
   view.render().handleFileUpload(new File([csv], "MFF 2027-2028.csv"));
@@ -146,11 +147,11 @@ test("signed-in schedule import marks only the matching name, season and year gr
 
   const groups = Array.from(view.render().packageData);
   assert.deepEqual(groups.map(group => [group.name, group.season, group.already_exists]), [
-    ["MENARA JAM", "PS - DEC", true], ["MAWADDAH", "PS - DEC", false],
+    ["MENARA JAM", "PS - DEC", true], ["MENARA JAM", "MS - NOV", false], ["MAWADDAH", "PS - DEC", false],
   ]);
   assert.deepEqual(requests, [["packages:checkExistingPackagesForYear", {
     year: "2027/2028", packages: [
-      { name: "MENARA JAM", season: "PS - DEC" }, { name: "MAWADDAH", season: "PS - DEC" },
+      { name: "MENARA JAM", season: "PS - DEC" }, { name: "MENARA JAM", season: "MS - NOV" }, { name: "MAWADDAH", season: "PS - DEC" },
     ],
   }]]);
 });

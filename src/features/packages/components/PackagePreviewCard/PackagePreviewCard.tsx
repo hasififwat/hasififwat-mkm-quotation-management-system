@@ -41,7 +41,7 @@ export const PackagePreviewCard = ({
 			<CardHeader>
 				<CardTitle>Package Preview</CardTitle>
 				<CardDescription>
-					Review your package details before saving.
+					Check your room rates and flight dates before saving.
 				</CardDescription>
 			</CardHeader>
 
@@ -135,9 +135,9 @@ export const PackagePreviewCard = ({
 				<div>
 					<h3 className="font-semibold mb-2">Pricing (RM)</h3>
 					{enabledRooms.length > 0 ? (
-						<div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
+						<div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-4 text-sm tabular-nums">
 							{enabledRooms.map((room) => (
-								<div key={room._id ?? room.name} className="space-y-1">
+								<div key={room._id || room.name} className="space-y-1">
 									<p className="text-muted-foreground">{room.name}</p>
 									<p className="text-lg font-semibold">
 										RM {room.price === "" ? "Price required" : Number(room.price).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -167,7 +167,7 @@ export const PackagePreviewCard = ({
 											key={flight._id || `${flight.code}-${index}`}
 											className="p-3 bg-muted/30 rounded-lg"
 										>
-											<div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+											<div className="grid grid-cols-2 @min-[52rem]:grid-cols-5 gap-2">
 												<div>
 													<p className="text-muted-foreground text-xs">Month</p>
 													<p className="font-medium">{flight.month || "—"}</p>
@@ -215,7 +215,7 @@ export const PackagePreviewCard = ({
 					</AccordionItem>
 				</Accordion>
 			</CardContent>
-			<CardFooter className="flex justify-between">
+			<CardFooter className="flex flex-wrap justify-between gap-2">
 				<Button type="button" variant="outline" onClick={onPrevious}>
 					<ChevronLeft className="w-4 h-4 mr-2" /> Previous
 				</Button>

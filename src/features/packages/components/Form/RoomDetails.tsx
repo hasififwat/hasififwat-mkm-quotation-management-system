@@ -40,17 +40,16 @@ export default function RoomDetails({
 				{fields.map((field, index) => {
 					return (
 						<div key={field.id}>
-							{/* We wrap the whole row in the "Enabled" controller logic */}
 							<Controller
 								name={`rooms.${index}.enabled`}
 								control={control}
 								render={({ field: enabledField, fieldState }) => (
 									<Field data-invalid={fieldState.invalid}>
 										<div
-											className={`flex items-center gap-4 p-3 rounded-lg border transition-all ${
+											className={`flex flex-wrap items-center gap-3 p-3 rounded-lg border transition-all ${
 												enabledField.value
-													? "bg-background"
-													: "bg-muted/30 opacity-60"
+													? "bg-card"
+													: "bg-surface-raised"
 											}`}
 										>
 											<input
@@ -63,28 +62,20 @@ export default function RoomDetails({
 												name={`rooms.${index}.id`}
 												value={field.id}
 											/>
-											{/* TOGGLE BUTTON */}
 											<button
 												type="button"
-												// 2. Simply toggle the boolean value
+												aria-pressed={enabledField.value}
 												onClick={() =>
 													enabledField.onChange(!enabledField.value)
 												}
-												className="flex items-center gap-3 cursor-pointer flex-1 text-left"
+												className="flex min-w-32 flex-1 flex-wrap cursor-pointer items-center gap-2 text-left"
 											>
-												<span
-													className={`w-2 h-2 rounded-full transition-colors ${
-														enabledField.value
-															? "bg-green-500 animate-pulse"
-															: "bg-muted-foreground/30"
-													}`}
-												/>
-												<span className="font-medium capitalize">
-													{field.name}
+												<span className="font-medium capitalize">{field.name}</span>
+												<span className="text-xs text-muted-foreground">
+													{enabledField.value ? "Enabled" : "Disabled"}
 												</span>
 											</button>
 
-											{/* PRICE INPUT */}
 											<Controller
 												name={`rooms.${index}.price`}
 												control={control}
@@ -100,7 +91,7 @@ export default function RoomDetails({
 															step="0.01"
 															type="number"
 															placeholder="0.00"
-															className="h-9 text-right"
+															className="h-9 text-right tabular-nums"
 														/>
 														{priceState.error && (
 															<p id={`room-price-error-${index}`} className="mt-1 text-xs text-destructive">

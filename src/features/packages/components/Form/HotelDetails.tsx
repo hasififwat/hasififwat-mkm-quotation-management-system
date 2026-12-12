@@ -7,8 +7,6 @@ import {
 	Card,
 	CardContent,
 	CardFooter,
-	CardHeader,
-	CardTitle,
 } from "~/components/ui/card";
 import { Field, FieldError, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -65,17 +63,11 @@ export default function HotelDetails({
 							hotelData.hotel_type?.slice(1);
 
 						return (
-							<Card
-								key={hotel.id}
-								className={`transition-all duration-200  ${
-									hotelData.enabled
-										? "py-4" // Active styles
-										: "py-2 opacity-60 " // Inactive styles
-								}`}
-							>
-								{/* --- TOGGLE HEADER --- */}
-								<CardHeader
-									className="cursor-pointer select-none py-0 gap-0"
+							<Card key={hotel.id} className="gap-3 py-3">
+								<button
+									type="button"
+									aria-pressed={hotelData.enabled}
+									className="mx-3 flex flex-wrap items-center justify-between gap-2 rounded-md p-2 text-left font-semibold hover:bg-surface-raised"
 									onClick={() => {
 										setValue(`hotels.${index}.enabled`, !hotelData.enabled, {
 											shouldDirty: true,
@@ -83,25 +75,13 @@ export default function HotelDetails({
 										});
 									}}
 								>
-									<div className="flex items-center justify-between">
-										<CardTitle className="text-base font-semibold">
-											Hotel {hotelLabel}
-										</CardTitle>
-										<span
-											className={`text-xs px-2.5 py-0.5 rounded-full font-medium transition-colors ${
-												hotelData.enabled
-													? "bg-primary text-primary-foreground"
-													: "bg-muted text-muted-foreground"
-											}`}
-										>
-											{hotelData.enabled ? "Enabled" : "Disabled"}
-										</span>
-									</div>
-								</CardHeader>
-
-								{/* --- FORM CONTENT (Only show if enabled) --- */}
+									Hotel {hotelLabel}
+									<span className={`rounded-full px-2 py-1 text-xs font-medium ${hotelData.enabled ? "bg-accent text-accent-foreground" : "bg-muted text-muted-foreground"}`}>
+										{hotelData.enabled ? "Enabled" : "Disabled"}
+									</span>
+								</button>
 								{hotelData.enabled && (
-									<CardContent className="space-y-4 animate-in slide-in-from-top-1 fade-in duration-200 ">
+									<CardContent className="space-y-4">
 										<Controller
 											name={`hotels.${index}.name`}
 											control={control}
@@ -133,10 +113,11 @@ export default function HotelDetails({
 											render={({ field, fieldState }) => (
 												<Field data-invalid={fieldState.invalid}>
 													<FieldLabel htmlFor={`hotels.${index}.meals`}>
-														Meals (comma separated)
+														Included meals
 													</FieldLabel>
 													<div>
 														<TreeSelect
+															id={field.name}
 															options={MEAL_OPTIONS}
 															value={(field.value ?? []) as string[]}
 															onChange={field.onChange}

@@ -187,30 +187,20 @@ interface IuseExtractPackage {
 	handleFileUpload: (e: React.ChangeEvent<HTMLInputElement> | File) => void;
 	flight: FlightData[];
 	fileName: string | null;
+	uploadError: string | null;
 	packageData: IPackageData[] | null;
 }
 
 export const useExtractPackage = (): IuseExtractPackage => {
 	const convex = useConvex();
 	const [flight, setFlights] = useState<FlightData[]>([]);
+	const [uploadError, setUploadError] = useState<string | null>(null);
 	const [fileName, setFileName] = useState<string | null>(null);
 	const [_packageData, _setPackageData] = useState<IPackageData[] | null>(null);
 
-	const getFlightKey = (flight: FlightData): string => {
-		return [
-			flight.pakej,
-			flight.code,
-			flight.month,
-			flight.departure,
-			flight.return,
-			flight.sector_departure,
-			flight.sector_return,
-		].join("|");
-	};
-
 	const handleFormatFlightsToPackage = (
 		flights: FlightData[],
-		seasonByFlightKey: Map<string, string>,
+		seasons: Map<FlightData, string>,
 	): IPackageData[] => {
 		const monthOrder: Record<string, number> = {
 			JAN: 1,
@@ -230,7 +220,7 @@ export const useExtractPackage = (): IuseExtractPackage => {
 		const grouped = flights.reduce(
 			(acc, current) => {
 				const season =
-					seasonByFlightKey.get(getFlightKey(current)) || "UNSPECIFIED";
+					seasons.get(current) || "UNSPECIFIED";
 				const groupKey = `${season}::${current.package_name}`;
 				if (!acc[groupKey]) {
 					acc[groupKey] = [];
@@ -292,9 +282,9 @@ export const useExtractPackage = (): IuseExtractPackage => {
 				...pkg,
 				already_exists: existingKeys.has(`${pkg.name}::${pkg.season || ""}`),
 			}));
-		} catch (error) {
-			console.error("Failed to validate existing packages", error);
-			return packages;
+		} catch {
+			setUploadError("Could not check existing packages. Choose the CSV again to retry.");
+			return [];
 		}
 	};
 
@@ -307,10 +297,13 @@ export const useExtractPackage = (): IuseExtractPackage => {
 		}
 		if (!file) return;
 
+		_setPackageData(null);
+		setUploadError(null);
 		setFileName(file.name);
 		const yearKey = extractYearFromFileName(file.name);
 
 		Papa.parse<Record<string, string>>(file, {
+			error: () => setUploadError("Could not read this file. Choose another CSV."),
 			header: true,
 			skipEmptyLines: "greedy",
 			transformHeader: (header) => normalizeHeader(header),
@@ -324,7 +317,7 @@ export const useExtractPackage = (): IuseExtractPackage => {
 				});
 
 				const parsedFlights: FlightData[] = [];
-				const seasonByFlightKey = new Map<string, string>();
+				const seasons = new Map<FlightData, string>();
 
 				for (const row of rows) {
 					const rawMonth = getByAlias(row, HEADER_ALIASES.month);
@@ -381,14 +374,14 @@ export const useExtractPackage = (): IuseExtractPackage => {
 						};
 
 						parsedFlights.push(flight);
-						seasonByFlightKey.set(getFlightKey(flight), rawSeason.trim());
+						seasons.set(flight, rawSeason);
 					}
 				}
 
 				setFlights(parsedFlights);
 				const parsedPackages = handleFormatFlightsToPackage(
 					parsedFlights,
-					seasonByFlightKey,
+					seasons,
 				);
 				const packagesWithExistenceStatus = await markExistingPackages(
 					parsedPackages,
@@ -402,6 +395,7 @@ export const useExtractPackage = (): IuseExtractPackage => {
 	return {
 		handleFileUpload: _handleFileUpload,
 		flight,
+		uploadError,
 		fileName,
 		packageData: _packageData,
 	};

@@ -18,6 +18,7 @@ export interface TreeSelectOption {
 }
 
 interface TreeSelectProps {
+	id: string;
 	options: readonly TreeSelectOption[];
 	value: string[];
 	onChange: (value: string[]) => void;
@@ -26,6 +27,7 @@ interface TreeSelectProps {
 }
 
 export const TreeSelect: React.FC<TreeSelectProps> = ({
+	id,
 	options,
 	value,
 	onChange,
@@ -153,8 +155,9 @@ export const TreeSelect: React.FC<TreeSelectProps> = ({
 				<Button
 					ref={triggerRef}
 					variant="outline"
-					role="combobox"
-					className={`w-full justify-between font-normal ${className || ""}`}
+					type="button"
+					id={id}
+					className={`h-auto min-h-9 w-full justify-between whitespace-normal text-left font-normal ${className || ""}`}
 				>
 					{getDisplay()}
 					<ChevronRight className="ml-2 h-4 w-4 shrink-0 opacity-50 rotate-90" />

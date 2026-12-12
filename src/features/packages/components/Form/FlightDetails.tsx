@@ -81,7 +81,7 @@ export default function FlightDetails({
 		<Card hidden={currentStep !== "flights"}>
 			<CardHeader>
 				<CardTitle>
-					<div className="flex justify-between items-center">
+					<div className="flex flex-wrap justify-between items-center gap-2">
 						<span>Flight Schedule</span>
 						<Button
 							type="button"
@@ -131,6 +131,7 @@ export default function FlightDetails({
 									type="button"
 									variant="ghost"
 									size="icon"
+									aria-label={`Remove flight ${index + 1}`}
 									onClick={() => remove(index)}
 									className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
 								>
@@ -155,12 +156,12 @@ export default function FlightDetails({
 									control={control}
 									render={({ field: airlineField }) => (
 										<Field>
-											<Label>Airline (optional)</Label>
+											<Label htmlFor={airlineField.name}>Airline (optional)</Label>
 											<Select
 												value={airlineField.value}
 												onValueChange={airlineField.onChange}
 											>
-												<SelectTrigger className="w-full">
+												<SelectTrigger id={airlineField.name} className="w-full">
 													<SelectValue placeholder="Select airline" />
 												</SelectTrigger>
 												<SelectContent>
@@ -181,12 +182,12 @@ export default function FlightDetails({
 									control={control}
 									render={({ field: monthField, fieldState }) => (
 										<Field data-invalid={fieldState.invalid}>
-											<Label>Month (optional)</Label>
+											<Label htmlFor={monthField.name}>Month (optional)</Label>
 											<Select
 												value={monthField.value}
 												onValueChange={monthField.onChange}
 											>
-												<SelectTrigger className="w-full">
+												<SelectTrigger id={monthField.name} className="w-full">
 													<SelectValue placeholder="Select month" />
 												</SelectTrigger>
 												<SelectContent>
@@ -215,9 +216,9 @@ export default function FlightDetails({
 									control={control}
 									render={({ field: dateField, fieldState }) => (
 										<Field data-invalid={fieldState.invalid}>
-											<Label>Departure Date</Label>
+											<Label htmlFor={dateField.name}>Departure Date</Label>
 											<DatePicker
-												triggerRef={dateField.ref}
+												id={dateField.name} triggerRef={dateField.ref}
 												invalid={fieldState.invalid}
 												value={dateField.value}
 												onChange={dateField.onChange}
@@ -238,9 +239,9 @@ export default function FlightDetails({
 									control={control}
 									render={({ field: sectorField, fieldState }) => (
 										<Field data-invalid={fieldState.invalid}>
-											<Label>Departure Sector (optional)</Label>
+											<Label htmlFor={sectorField.name}>Departure Sector (optional)</Label>
 											<Input
-												{...sectorField}
+												{...sectorField} id={sectorField.name}
 												placeholder="e.g., KUL-JED"
 												className="w-full"
 												maxLength={10}
@@ -260,9 +261,9 @@ export default function FlightDetails({
 									control={control}
 									render={({ field: dateField, fieldState }) => (
 										<Field data-invalid={fieldState.invalid}>
-											<Label>Return Date</Label>
+											<Label htmlFor={dateField.name}>Return Date</Label>
 											<DatePicker
-												triggerRef={dateField.ref}
+												id={dateField.name} triggerRef={dateField.ref}
 												invalid={fieldState.invalid}
 												value={dateField.value}
 												onChange={dateField.onChange}
@@ -283,9 +284,9 @@ export default function FlightDetails({
 									control={control}
 									render={({ field: sectorField, fieldState }) => (
 										<Field data-invalid={fieldState.invalid}>
-											<Label>Return Sector (optional)</Label>
+											<Label htmlFor={sectorField.name}>Return Sector (optional)</Label>
 											<Input
-												{...sectorField}
+												{...sectorField} id={sectorField.name}
 												placeholder="e.g., JED-KUL"
 												className="w-full"
 												maxLength={10}

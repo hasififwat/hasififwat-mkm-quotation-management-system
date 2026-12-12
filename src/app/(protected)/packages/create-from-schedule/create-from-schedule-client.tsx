@@ -1,288 +1,113 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
-import {
-	AlertTriangle,
-	Download,
-	FileText,
-	UploadCloud,
-} from "lucide-react";
-import {
-	Accordion,
-	AccordionContent,
-	AccordionItem,
-	AccordionTrigger,
-} from "@/components/ui/accordion";
-import {
-	Card,
-	CardAction,
-	CardContent,
-	CardDescription,
-	CardHeader,
-	CardTitle,
-} from "@/components/ui/card";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/ui/table";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
-	PackageUploadProvider,
-	usePackageUploadContext,
-} from "~/features/packages/Context/PackageUploadContext";
-import SelectPackageButton from "~/features/packages/components/SelectPackageButton";
+import { useRef, useState } from "react";
+import { Download, UploadCloud } from "lucide-react";
+import Link from "next/link";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PackageUploadProvider, usePackageUploadContext } from "~/features/packages/Context/PackageUploadContext";
+import SelectPackageButton, { type ScheduleSave } from "~/features/packages/components/SelectPackageButton";
 import SetSeasonalPriceButton from "~/features/packages/components/SetSeasonalPriceButton";
 import type { IRoomDetailsApi } from "~/features/packages/schema";
 
 function PackageCreateFromScheduleContent() {
-	const _fileInputRef = useRef<HTMLInputElement>(null);
-	const { handleFileUpload, fileName, packageData, seasonalPrices } =
-		usePackageUploadContext();
-	const [isDragging, setIsDragging] = useState(false);
-
-	const seasonsWithRoomData = useMemo(() => {
-		return new Set(
-			seasonalPrices
-				.filter((item) => item.rooms.length > 0)
-				.map((item) => item.season.trim())
-				.filter(Boolean),
-		);
-	}, [seasonalPrices]);
-
-	const handleDragOver = (e: React.DragEvent) => {
-		e.preventDefault();
-		setIsDragging(true);
-	};
-
-	const handleDragLeave = (e: React.DragEvent) => {
-		e.preventDefault();
-		setIsDragging(false);
-	};
-
-	const handleDrop = (e: React.DragEvent) => {
-		e.preventDefault();
-		setIsDragging(false);
-		const file = e.dataTransfer.files?.[0];
-		if (file) {
-			handleFileUpload(file);
-		}
-	};
+	const input = useRef<HTMLInputElement>(null);
+	const { handleFileUpload, fileName, uploadError, packageData, seasonalPrices } = usePackageUploadContext();
+	const [dragging, setDragging] = useState(false);
+	const [save, setSave] = useState<ScheduleSave>("idle");
+	const priced = new Set(seasonalPrices.filter(item => item.rooms.length).map(item => item.season));
 
 	return (
-		<div className="workspace-page max-w-5xl space-y-4 md:space-y-6 animate-fadeIn">
-			<TooltipProvider>
-				<div className="space-y-4">
-					<div>
-						<h2 className="wrap-anywhere text-xl font-bold tracking-tight md:text-2xl">
-							Import Package from Flight Schedule
-						</h2>
-						<p className="text-muted-foreground text-xs md:text-sm">
-							Create a new travel package based on existing flight schedules.
-						</p>
-					</div>
-					{!fileName && (
-						<>
-							<button
-								type="button"
-								onDragOver={handleDragOver}
-								onDragLeave={handleDragLeave}
-								onDrop={handleDrop}
-								onClick={() => _fileInputRef.current?.click()}
-								className={`
-							w-full border-2 border-dashed rounded-lg p-10 text-center hover:bg-muted/50 transition-all cursor-pointer group outline-none focus-visible:ring-2 focus-visible:ring-primary
-							${isDragging ? "border-primary bg-primary/5 scale-[1.01]" : "border-muted-foreground/25"}
-						`}
-							>
-								<input
-									ref={_fileInputRef}
-									onChange={handleFileUpload}
-									type="file"
-									accept=".csv"
-									hidden
-								/>
-								<div className="flex flex-col items-center gap-3">
-									<div
-										className={`p-4 rounded-full transition-colors ${
-											isDragging
-												? "bg-primary/10"
-												: "bg-secondary group-hover:bg-secondary/80"
-										}`}
-									>
-										<UploadCloud
-											className={`w-8 h-8 transition-colors ${
-												isDragging
-													? "text-primary"
-													: "text-muted-foreground group-hover:text-foreground"
-											}`}
-										/>
-									</div>
-									<div className="space-y-1">
-										<p className="text-sm font-medium text-foreground">
-											Click to upload or drag and drop
-										</p>
-										<p className="text-xs text-muted-foreground">
-											CSV files only
-										</p>
-									</div>
-									<span className="mt-2 inline-flex items-center justify-center rounded-md bg-secondary px-3 py-2 text-sm font-medium text-secondary-foreground">
-										Select File
-									</span>
-								</div>
-							</button>
-							<a
-								href="/flight-schedule-sample-2026_2027.csv"
-								download
-								className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors w-fit"
-							>
-								<Download className="w-3 h-3" />
-								Download sample CSV
-							</a>
-						</>
-					)}
-
-					{fileName && (
-						<div className="flex items-center gap-3 p-3 border rounded-lg bg-muted/30 border-muted-foreground/20 animate-in fade-in slide-in-from-top-2">
-							<div className="p-2 ml-4 rounded-full bg-primary/10">
-								<FileText className="w-5 h-5 text-primary" />
-							</div>
-							<div className="flex-1 min-w-0">
-								<p className="text-sm font-medium truncate text-foreground">
-									{fileName}
-								</p>
-								<p className="text-xs text-muted-foreground">
-									Ready to process
-								</p>
-							</div>
-						</div>
-					)}
+		<div className="workspace-page max-w-5xl space-y-5 wrap-anywhere text-sm">
+			<header className="space-y-1">
+				<h1 className="text-xl font-bold tracking-tight md:text-2xl">Create packages from a schedule</h1>
+				<p className="text-muted-foreground">Upload a CSV, review flights by season and choose which packages to save.</p>
+			</header>
+			{uploadError ? (
+				<p role="alert" className="text-destructive">{uploadError}</p>
+			) : packageData?.length === 0 ? (
+				<p role="status">No packages found. Check the month, season, package and both flight dates.</p>
+			) : fileName && !packageData ? (
+				<p role="status">Checking {fileName}…</p>
+			) : null}
+			{(!fileName || uploadError || packageData?.length === 0) && (
+				<div className="space-y-3">
+					<input ref={input} onChange={handleFileUpload} type="file" accept=".csv" hidden />
+					<button
+						type="button"
+						onDragOver={event => { event.preventDefault(); setDragging(true); }}
+						onDragLeave={() => setDragging(false)}
+						onDrop={event => {
+							event.preventDefault();
+							setDragging(false);
+							const file = event.dataTransfer.files[0];
+							if (file) handleFileUpload(file);
+						}}
+						onClick={() => {
+							if (!input.current) return;
+							input.current.value = "";
+							input.current.click();
+						}}
+						className={`flex w-full flex-col items-center gap-3 rounded-xl border border-dashed p-8 shadow-(--shadow-card) hover:bg-surface-raised ${dragging ? "border-primary bg-accent" : "border-input bg-card"}`}
+					>
+						<UploadCloud aria-hidden className="size-7 text-primary" />
+						<span className="font-medium">Choose a CSV or drop it here</span>
+					</button>
+					<a href="/flight-schedule-sample-2026_2027.csv" download className="flex w-fit items-center gap-2 text-primary hover:underline">
+						<Download className="size-4" /> Download sample CSV
+					</a>
 				</div>
-
-				{packageData && packageData.length > 0 && (
-					<Card>
-						<CardHeader className="has-data-[slot=card-action]:grid-cols-1 lg:has-data-[slot=card-action]:grid-cols-[1fr_auto]">
-							<CardTitle>Extracted Packages</CardTitle>
-							<CardDescription>
-								{packageData.length} packages found in the uploaded file.
-							</CardDescription>
-							<CardAction className="col-start-1 row-span-1 row-start-3 justify-self-stretch lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:justify-self-end">
-								<div className="flex flex-wrap items-center gap-2">
-									<SetSeasonalPriceButton />
-									<SelectPackageButton />
-								</div>
-							</CardAction>
-						</CardHeader>
-						<CardContent>
-							<Accordion type="single" collapsible className="w-full">
-								{packageData.map((pkg, index) =>
-									(() => {
-										const hasNoRoomData = !seasonsWithRoomData.has(
-											pkg.season.trim(),
-										);
-										const alreadyExists = Boolean(pkg.already_exists);
-
-										return (
-											<AccordionItem
-												key={`${pkg.name}-${pkg.season}-${index}`}
-												value={`item-${index}`}
-											>
-												<AccordionTrigger className="hover:no-underline">
-													<div className="flex flex-col items-start gap-1 text-left">
-														<span className="font-semibold text-base flex items-center gap-2">
-															{pkg.name}
-
-															{hasNoRoomData && (
-																<Tooltip>
-																	<TooltipTrigger>
-																		<AlertTriangle className="h-4 w-4 text-amber-500" />
-																	</TooltipTrigger>
-																	<TooltipContent>
-																		no room price setup
-																	</TooltipContent>
-																</Tooltip>
-															)}
-
-															{alreadyExists && (
-																<Tooltip>
-																	<TooltipTrigger>
-																		<AlertTriangle className="h-4 w-4 text-blue-500" />
-																	</TooltipTrigger>
-																	<TooltipContent>
-																		Package with the same name, season and year
-																		have already been created. Selecting this
-																		package will only update its flight schedule
-																	</TooltipContent>
-																</Tooltip>
-															)}
-														</span>
-														<span className="text-sm text-muted-foreground font-normal">
-															{pkg.season} • {pkg.flights.length} available
-															flight dates
-														</span>
-													</div>
-												</AccordionTrigger>
-												<AccordionContent>
-													<div className="rounded-md border mt-2">
-														<Table>
-															<TableHeader>
-																<TableRow>
-																	<TableHead>Code</TableHead>
-																	<TableHead>Month</TableHead>
-																	<TableHead>Departure</TableHead>
-																	<TableHead>Sector (Dep)</TableHead>
-																	<TableHead>Return</TableHead>
-																	<TableHead>Sector (Ret)</TableHead>
-																</TableRow>
-															</TableHeader>
-															<TableBody>
-																{pkg.flights.map((flight) => (
-																	<TableRow
-																		key={`${flight.code}-${flight.month}-${flight.departure}-${flight.return}`}
-																	>
-																		<TableCell className="font-medium">
-																			{flight.code}
-																		</TableCell>
-																		<TableCell>{flight.month}</TableCell>
-																		<TableCell>{flight.departure}</TableCell>
-																		<TableCell>
-																			{flight.sector_departure}
-																		</TableCell>
-																		<TableCell>{flight.return}</TableCell>
-																		<TableCell>
-																			{flight.sector_return}
-																		</TableCell>
-																	</TableRow>
-																))}
-															</TableBody>
-														</Table>
-													</div>
-												</AccordionContent>
-											</AccordionItem>
-										);
-									})(),
-								)}
-							</Accordion>
-						</CardContent>
-					</Card>
-				)}
-			</TooltipProvider>
+			)}
+			{packageData && packageData.length > 0 && (
+				<Card className="gap-0 py-0">
+					<CardHeader className="border-b p-4">
+						<CardTitle>CSV preview · {fileName}</CardTitle>
+						<p className="text-muted-foreground">Groups by package and season · {packageData.length}. New packages start unpublished. Matching packages only receive flight updates.</p>
+						{packageData[0].flights[0].year_key !== "2026/2027" && (
+							<p role="alert">The file name indicates {packageData[0].flights[0].year_key}. Existing matches refer to that year. This form saves to 2026/2027.</p>
+						)}
+						<div className="mt-2 flex flex-wrap gap-2">
+							<SetSeasonalPriceButton disabled={save !== "idle"} />
+							<SelectPackageButton save={save} onSaveChange={setSave} />
+						</div>
+						{save === "saving" && <p role="status">Saving selection…</p>}
+						{save === "saved" && <p role="status">Selection saved. <Link className="underline" href="/packages">View packages</Link></p>}
+						{save === "unknown" && <p role="alert">Save unconfirmed. <Link className="underline" href="/packages" target="_blank" rel="noopener noreferrer">Check Packages in a new tab</Link> before trying again.</p>}
+					</CardHeader>
+					<CardContent className="px-4">
+						<Accordion type="single" collapsible>
+							{packageData.map((pkg, index) => (
+								<AccordionItem key={index} value={String(index)}>
+									<AccordionTrigger className="scroll-mt-24 hover:no-underline">
+										<span className="grid min-w-0 gap-1">
+											<span className="text-base font-semibold">{pkg.name} · {pkg.season}</span>
+											<span className="font-normal text-muted-foreground">
+												{pkg.flights.length} {pkg.flights.length === 1 ? "flight" : "flights"} · {pkg.already_exists ? "Existing package · Flights only" : priced.has(pkg.season) ? "Draft room rates" : "Template rates"}
+											</span>
+										</span>
+									</AccordionTrigger>
+									<AccordionContent>
+										<ul className="@container divide-y rounded-lg border bg-surface-raised tabular-nums">
+											{pkg.flights.map((flight, i) => (
+												<li key={i} className="grid gap-3 p-3 @sm:grid-cols-3">
+													<span className="font-medium">{flight.code || "No code"} · {flight.month}</span>
+													<span>Departure · {flight.departure}<br />{flight.sector_departure || "No sector"}</span>
+													<span>Return · {flight.return}<br />{flight.sector_return || "No sector"}</span>
+												</li>
+											))}
+										</ul>
+									</AccordionContent>
+								</AccordionItem>
+							))}
+						</Accordion>
+					</CardContent>
+				</Card>
+			)}
 		</div>
 	);
 }
 
-export function CreateFromScheduleClient({
-	roomTemplates,
-}: {
-	roomTemplates: IRoomDetailsApi[];
-}) {
+export function CreateFromScheduleClient({ roomTemplates }: { roomTemplates: IRoomDetailsApi[] }) {
 	return (
 		<PackageUploadProvider roomTemplates={roomTemplates}>
 			<PackageCreateFromScheduleContent />
