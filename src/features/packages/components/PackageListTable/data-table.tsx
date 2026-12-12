@@ -1,35 +1,24 @@
 "use client";
 
-import type { Cell, ColumnDef } from "@tanstack/react-table";
-
 import {
-	flexRender,
 	getCoreRowModel,
 	getExpandedRowModel,
 	getGroupedRowModel,
 	getSortedRowModel,
 	useReactTable,
+	type ExpandedState,
+	type SortingState,
 } from "@tanstack/react-table";
-import type { ExpandedState, GroupingState, SortingState } from "@tanstack/react-table";
 import { api } from "convex/_generated/api";
-import type { Id } from "convex/_generated/dataModel";
 import { useMutation } from "convex/react";
 import {
-	Archive,
-	ArrowDown,
-	ArrowUp,
-	ArrowUpDown,
-	ChevronDown,
-	Copy,
-	Loader2,
-	MoreHorizontal,
-	PencilIcon,
+	Archive, ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown,
+	Copy, MoreHorizontal, PencilIcon, Minus,
 } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
-
+import { useRef, useState } from "react";
+import { toast } from "sonner";
 import { TableSkeletonRows } from "@/components/loading/TableSkeletonRows";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -37,64 +26,107 @@ import {
 	DropdownMenuItem,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-	Table,
-	TableBody,
-	TableCell,
-	TableHead,
-	TableHeader,
-	TableRow,
-} from "@/components/ui/table";
-import {
-	Tooltip,
-	TooltipContent,
-	TooltipProvider,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
-import { SeasonBadge, getSeasonBadgeClass } from "~/components/ui/season-badge";
+import { ListStatus } from "@/components/ui/list-controls";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { formatCurrency } from "~/features/quotation/utils";
+import { cn } from "~/lib/utils";
+import { columns, type PackageWithRooms } from "./columns";
 
-function seasonAnchorId(season: string) {
-	return "season-" + season.trim().replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase();
+const sourceDescriptions = {
+	sync: "Created or matched by MFF sync and managed automatically",
+	unsync: "Manually edited after MFF sync. Sync will not overwrite this package.",
+	manual: "Manually created. Sync does not affect this package.",
+};
+
+function Sections({ pkg }: { pkg: PackageWithRooms }) {
+	const sections = [
+		["Hotel Details", pkg.hotels.some(hotel => hotel.enabled || hotel.name?.trim() || hotel.meals.length)],
+		["Room Details", pkg.rooms.some(room => room.enabled || room.price > 0)],
+		["Inclusion/Exclusion", Boolean(pkg.inclusions?.trim() || pkg.exclusions?.trim())],
+		["Flight Details", pkg.flights.length > 0],
+	] as const;
+
+	return (
+		<div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+			{sections.map(([label, filled]) => (
+				<Tooltip key={label}>
+					<TooltipTrigger
+						aria-label={filled ? `${label} completed` : `${label} is missing`}
+						className="inline-flex items-center gap-1 text-left"
+					>
+						{filled ? <Check className="size-3.5 text-primary" /> : <Minus className="size-3.5 text-muted-foreground" />}
+						{label}
+					</TooltipTrigger>
+					<TooltipContent>{filled ? `${label} completed` : `${label} is missing`}</TooltipContent>
+				</Tooltip>
+			))}
+		</div>
+	);
 }
 
-interface DataTableProps<TData, TValue> {
-	columns: ColumnDef<TData, TValue>[];
-	data: TData[];
-	handlePreview: (pkg: TData) => void;
-	isLoading?: boolean;
-}
-
-export function DataTable<TData, TValue>({
-	columns,
-	data,
-	handlePreview,
-	isLoading = false,
-}: DataTableProps<TData, TValue>) {
+function PackageStatus({ pkg }: { pkg: PackageWithRooms }) {
 	const updatePackageStatus = useMutation(api.packages.updatePackageStatus);
+	const [updating, setUpdating] = useState(false);
+
+	async function changeStatus(status: "published" | "unpublished") {
+		setUpdating(true);
+		try {
+			await updatePackageStatus({ id: pkg._id, status });
+		} catch {
+			toast.error("Could not change package status.");
+		} finally {
+			setUpdating(false);
+		}
+	}
+
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger asChild>
+				<Button
+					variant="outline"
+					size="sm"
+					disabled={updating}
+					className={cn("h-auto min-h-8 max-w-full gap-1 px-2 text-xs whitespace-normal wrap-anywhere",
+						pkg.status === "published" && "border-transparent bg-accent text-accent-foreground")}
+				>
+					{updating ? "Updating…" : pkg.status.charAt(0).toUpperCase() + pkg.status.slice(1)}
+					<ChevronDown className="size-3.5" />
+				</Button>
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="start">
+				<DropdownMenuItem disabled={updating || pkg.status === "published"} onSelect={() => changeStatus("published")}>
+					Publish
+				</DropdownMenuItem>
+				<DropdownMenuItem disabled={updating || pkg.status === "unpublished"} onSelect={() => changeStatus("unpublished")}>
+					Unpublish
+				</DropdownMenuItem>
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}
+
+const caption = "mb-1 block text-xs font-medium text-muted-foreground @4xl:hidden";
+const field = "min-w-0 p-0 whitespace-normal wrap-anywhere @4xl:p-2";
+const widths: Record<string, string> = {
+	rate: "w-32", status: "w-36", sections: "w-48", source: "w-20", created_at: "w-28", action: "w-16",
+};
+
+interface DataTableProps {
+	data: PackageWithRooms[];
+	handlePreview: (pkg: PackageWithRooms) => void;
+	isLoading: boolean;
+}
+
+export function DataTable({ data, handlePreview, isLoading }: DataTableProps) {
+	const jumpTarget = useRef<HTMLElement | null>(null);
 	const archivePackage = useMutation(api.packages.archivePackage);
-	const [statusLoadingById, setStatusLoadingById] = useState<
-		Record<string, boolean>
-	>({});
-	const [statusOverridesById, setStatusOverridesById] = useState<
-		Record<string, "published" | "unpublished">
-	>({});
 	const [sorting, setSorting] = useState<SortingState>([]);
 	const [expanded, setExpanded] = useState<ExpandedState>(true);
-	const [grouping] = useState<GroupingState>(["season"]);
-	const [columnVisibility] = useState<Record<string, boolean>>({ season: false });
-
-	// Add hidden season column used only for grouping
-	const allColumns = useMemo<ColumnDef<TData, unknown>[]>(
-		() => [
-			{ id: "season", accessorKey: "season" } as ColumnDef<TData, unknown>,
-			...(columns as unknown as ColumnDef<TData, unknown>[]),
-		],
-		[columns],
-	);
-
 	const table = useReactTable({
 		data,
-		columns: allColumns,
+		columns,
+		getRowId: pkg => pkg._id,
 		getCoreRowModel: getCoreRowModel(),
 		getGroupedRowModel: getGroupedRowModel(),
 		getExpandedRowModel: getExpandedRowModel(),
@@ -102,436 +134,170 @@ export function DataTable<TData, TValue>({
 		onSortingChange: setSorting,
 		onExpandedChange: setExpanded,
 		groupedColumnMode: false,
-		state: { sorting, grouping, expanded, columnVisibility },
+		initialState: { expanded: true, grouping: ["season"], columnVisibility: { season: false } },
+		state: { sorting, expanded },
 	});
 
-	const orderedSeasons = useMemo(() => {
-		const seen = new Set<string>();
-		const result: string[] = [];
-		for (const item of data) {
-			const season = (item as { season?: string }).season?.trim();
-			if (season && !seen.has(season)) {
-				seen.add(season);
-				result.push(season);
-			}
+	async function handleArchive(pkg: PackageWithRooms) {
+		if (!confirm("Archive this package? It will be hidden from the listing.")) return;
+		try {
+			await archivePackage({ id: pkg._id });
+		} catch {
+			toast.error("Could not archive the package.");
 		}
-		return result.sort();
-	}, [data]);
+	}
 
-	const renderPackageCell = useCallback(
-		(
-			package_name?: string,
-			_duration?: string,
-			_year?: string,
-			pkg?: TData & { _id: string },
-		) => {
-			return (
-				<div className="flex items-start gap-2">
-					<div className="w-7.5 shrink-0">
-						<Button
-							onClick={() => handlePreview(pkg as TData)}
-							size="icon"
-							variant="ghost"
-							className="h-8 w-8"
-						>
-							<Copy className="h-4 w-4" />
-						</Button>
-					</div>
-
-					<div className="font-medium flex-1 flex flex-col gap-1">
-						<Link href={`/packages/edit/${pkg?._id}`} className="hover:underline">
-							{package_name ?? "N/A"}
-						</Link>
-						<span className="text-xs text-muted-foreground">
-							{_duration ?? "N/A"} . {_year}
-						</span>
-					</div>
-				</div>
-			);
-		},
-		[handlePreview],
-	);
-
-	const renderFormattedDate = useCallback((dateString: string) => {
-		const date = new Date(dateString);
-		const day = String(date.getDate()).padStart(2, "0");
-		const month = String(date.getMonth() + 1).padStart(2, "0");
-		const year = date.getFullYear();
-		return `${day}/${month}/${year}`;
-	}, []);
-
-	const handleArchive = useCallback(
-		async (pkgId: string) => {
-			if (!confirm("Archive this package? It will be hidden from the listing.")) return;
-			try {
-				await archivePackage({ id: pkgId as Id<"packages"> });
-			} catch (error) {
-				console.error("Failed to archive package", error);
-			}
-		},
-		[archivePackage],
-	);
-
-	const handleStatusChange = useCallback(
-		async (pkgId: string, nextStatus: "published" | "unpublished") => {
-			setStatusLoadingById((prev) => ({ ...prev, [pkgId]: true }));
-			try {
-				await updatePackageStatus({ id: pkgId as Id<"packages">, status: nextStatus });
-				setStatusOverridesById((prev) => ({ ...prev, [pkgId]: nextStatus }));
-			} catch (error) {
-				console.error("Failed to update package status", error);
-			} finally {
-				setStatusLoadingById((prev) => ({ ...prev, [pkgId]: false }));
-			}
-		},
-		[updatePackageStatus],
-	);
-
-	const renderDropdownMenu = useCallback(
-		(pkg: TData & { _id: string }) => {
-			return (
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<Button variant="ghost" className="h-8 w-8 p-0">
-							<span className="sr-only">Open menu</span>
-							<MoreHorizontal className="h-4 w-4" />
-						</Button>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="end">
-						<Link href={`/packages/edit/${pkg._id}`}>
-							<DropdownMenuItem>
-								<PencilIcon />
-								Edit
-							</DropdownMenuItem>
-						</Link>
-						<DropdownMenuItem
-							onClick={() => handleArchive(pkg._id)}
-							className="text-muted-foreground"
-						>
-							<Archive />
-							Archive
-						</DropdownMenuItem>
-					</DropdownMenuContent>
-				</DropdownMenu>
-			);
-		},
-		[handleArchive],
-	);
-
-	const renderCell = useCallback(
-		(cell: Cell<TData, unknown>) => {
-			const columnId = cell.column.id;
-			const cellValue = cell.getValue();
-
-			const renderSectionItem = (label: string, filled: boolean) => (
-				<Tooltip key={label}>
-					<TooltipTrigger>
-						<Badge
-							variant="outline"
-							className="h-5 px-2 text-[10px] leading-none font-medium"
-						>
-							<span
-								className={`h-1.5 w-1.5 rounded-full ${
-									filled ? "bg-emerald-500" : "bg-red-500"
-								}`}
-							/>
-							{label}
-						</Badge>
-					</TooltipTrigger>
-					<TooltipContent>
-						{filled ? `${label} completed` : `${label} is missing`}
-					</TooltipContent>
-				</Tooltip>
-			);
-
-			if (columnId === "name") {
-				const row = cell.row.original as TData & {
-					_id: string;
-					name: string;
-					duration: string;
-					year: string;
-				};
-				return renderPackageCell(
-					row.name,
-					row.duration,
-					row.year,
-					cell.row.original as TData & { _id: string },
-				);
-			}
-
-			if (columnId === "created_at" || columnId === "updated_at") {
-				return renderFormattedDate(cellValue as string);
-			}
-
-			if (columnId === "status") {
-				const row = cell.row.original as TData & {
-					_id: string;
-					status: "published" | "unpublished";
-				};
-
-				const packageId = row._id;
-				const status = statusOverridesById[packageId] ?? row.status;
-				const isUpdating = Boolean(statusLoadingById[packageId]);
-				const capStatus = status.charAt(0).toUpperCase() + status.slice(1);
-				const statusDotClass =
-					status === "published" ? "bg-emerald-500" : "bg-red-500";
-
-				return (
-					<div className="flex justify-center">
-						<DropdownMenu>
-							<DropdownMenuTrigger asChild>
-								<Button
-									variant="ghost"
-									className="h-auto p-0 hover:bg-transparent"
-									disabled={isUpdating}
-								>
-									<Badge
-										variant="outline"
-										className="h-5 px-2 text-[10px] leading-none font-medium cursor-pointer"
-									>
-										{isUpdating ? (
-											<>
-												<Loader2 className="h-3 w-3 animate-spin" />
-												Updating...
-											</>
-										) : (
-											<>
-												<span className={`h-1.5 w-1.5 rounded-full ${statusDotClass}`} />
-												{capStatus}
-												<ChevronDown className="h-3 w-3" />
-											</>
-										)}
-									</Badge>
-								</Button>
-							</DropdownMenuTrigger>
-							<DropdownMenuContent align="start">
-								<DropdownMenuItem
-									disabled={isUpdating || status === "published"}
-									onClick={() => handleStatusChange(packageId, "published")}
-								>
-									Publish
-								</DropdownMenuItem>
-								<DropdownMenuItem
-									disabled={isUpdating || status === "unpublished"}
-									onClick={() => handleStatusChange(packageId, "unpublished")}
-								>
-									Unpublish
-								</DropdownMenuItem>
-							</DropdownMenuContent>
-						</DropdownMenu>
-					</div>
-				);
-			}
-
-			if (columnId === "source") {
-				const src = (cell.row.original as TData & { source?: string }).source ?? "manual";
-				const badgeClass =
-					src === "sync"   ? "text-blue-600 border-blue-300 bg-blue-50 dark:bg-blue-950/30 text-[10px] cursor-default"
-					: src === "unsync" ? "text-orange-600 border-orange-300 bg-orange-50 dark:bg-orange-950/30 text-[10px] cursor-default"
-					:                    "text-amber-600 border-amber-300 bg-amber-50 dark:bg-amber-950/30 text-[10px] cursor-default";
-				const tooltip =
-					src === "sync"   ? "Created or matched by the MFF sync — managed automatically"
-					: src === "unsync" ? "Originally from MFF sync but manually edited — sync will not overwrite"
-					:                    "Manually created — not affected by sync";
-				return (
-					<Tooltip>
-						<TooltipTrigger>
-							<Badge variant="outline" className={badgeClass}>{src}</Badge>
-						</TooltipTrigger>
-						<TooltipContent>{tooltip}</TooltipContent>
-					</Tooltip>
-				);
-			}
-
-			if (columnId === "sections") {
-				const row = cell.row.original as TData & {
-					hotels?: Array<{ enabled?: boolean; name?: string; meals?: string[] }>;
-					rooms?: Array<{ enabled?: boolean; price?: number }>;
-					inclusions?: string;
-					exclusions?: string;
-					flights?: unknown[];
-				};
-
-				const hasHotelDetails = (row.hotels ?? []).some(
-					(hotel) =>
-						hotel.enabled ||
-						Boolean(hotel.name?.trim()) ||
-						(hotel.meals?.length ?? 0) > 0,
-				);
-				const hasRoomDetails = (row.rooms ?? []).some(
-					(room) => room.enabled || (room.price ?? 0) > 0,
-				);
-				const hasInclusionExclusion = Boolean(
-					row.inclusions?.trim() || row.exclusions?.trim(),
-				);
-				const hasFlightsDetails = (row.flights?.length ?? 0) > 0;
-
-				return (
-					<div className="flex flex-wrap gap-1">
-						{renderSectionItem("Hotel Details", hasHotelDetails)}
-						{renderSectionItem("Room Details", hasRoomDetails)}
-						{renderSectionItem("Inclusion/ Exclusion", hasInclusionExclusion)}
-						{renderSectionItem("Flights Details", hasFlightsDetails)}
-					</div>
-				);
-			}
-
-			if (columnId === "action") {
-				return renderDropdownMenu(cell.row.original as TData & { _id: string });
-			}
-
-			return flexRender(cell.column.columnDef.cell, cell.getContext());
-		},
-		[
-			renderFormattedDate,
-			renderPackageCell,
-			renderDropdownMenu,
-			handleStatusChange,
-			statusLoadingById,
-			statusOverridesById,
-		],
-	);
-
-	const [seasonNavOpen, setSeasonNavOpen] = useState(false);
-	const visibleColCount = table.getVisibleLeafColumns().length;
 	// Reading an empty grouped model while pending makes TanStack reset the initial expansion.
 	const rows = isLoading ? [] : table.getRowModel().rows;
+	const groups = rows.flatMap(row => row.getIsGrouped() && row.original.season?.trim()
+		? [{ id: row.id, season: row.original.season }] : []
+	).sort((a, b) => a.season.localeCompare(b.season));
+	const count = table.getVisibleLeafColumns().length;
 
 	return (
-		<div className="overflow-hidden">
-			<p role="status" className="sr-only">
-				{isLoading ? "Loading packages…" : ""}
-			</p>
-			{orderedSeasons.length > 1 && (
-				<div className="fixed bottom-6 right-4 z-50 flex flex-col gap-1.5 items-end">
-					{seasonNavOpen && (
-						<>
-							{orderedSeasons.map((season) => (
-								<button
-									key={season}
-									type="button"
-									onClick={() => {
-										document
-											.getElementById(seasonAnchorId(season))
-											?.scrollIntoView({ behavior: "smooth", block: "start" });
-										setSeasonNavOpen(false);
-									}}
-									className={`px-2.5 py-1 rounded-full border text-[11px] font-medium shadow-sm backdrop-blur-sm bg-background/80 hover:scale-105 transition-transform ${getSeasonBadgeClass(season)}`}
+		<TooltipProvider>
+			{isLoading && <ListStatus kind="loading">Loading packages…</ListStatus>}
+			{groups.length > 1 && (
+				<div className="flex items-center justify-between gap-2 border-b px-4 py-1">
+					<span className="text-xs text-muted-foreground tabular-nums">{data.length} packages</span>
+					<DropdownMenu>
+						<DropdownMenuTrigger asChild>
+							<Button variant="ghost" size="sm">Jump to season <ChevronDown /></Button>
+						</DropdownMenuTrigger>
+						<DropdownMenuContent
+							align="end"
+							className="max-w-60"
+							onCloseAutoFocus={event => {
+								const target = jumpTarget.current;
+								jumpTarget.current = null;
+								if (!target?.isConnected) return;
+								event.preventDefault();
+								target.focus({ preventScroll: true });
+								target.scrollIntoView({ block: "start" });
+							}}
+						>
+							{groups.map(group => (
+								<DropdownMenuItem
+									key={group.id}
+									className="wrap-anywhere"
+									onSelect={() => { jumpTarget.current = document.getElementById(group.id); }}
 								>
-									{season}
-								</button>
+									{group.season}
+								</DropdownMenuItem>
 							))}
-						</>
-					)}
-					<button
-						type="button"
-						onClick={() => setSeasonNavOpen((o) => !o)}
-						className="w-9 h-9 rounded-full border bg-background shadow-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:shadow-lg transition-all"
-						aria-label={seasonNavOpen ? "Close season navigator" : "Jump to season"}
-					>
-						<ChevronDown
-							className={`w-4 h-4 transition-transform duration-200 ${seasonNavOpen ? "rotate-180" : ""}`}
-						/>
-					</button>
+						</DropdownMenuContent>
+					</DropdownMenu>
 				</div>
 			)}
-			<TooltipProvider>
-				<Table>
-					<TableHeader>
-						{table.getHeaderGroups().map((headerGroup) => (
-							<TableRow key={headerGroup.id}>
-								{headerGroup.headers.map((header) => {
-									const columnId = header.column.id;
-									const isCenteredColumn = columnId === "status";
-									const canSort = header.column.getCanSort();
-									const sorted = header.column.getIsSorted();
-									return (
-										<TableHead
-											key={header.id}
-											className={isCenteredColumn ? "text-center" : ""}
-										>
-											{header.isPlaceholder ? null : canSort ? (
-												<button
-													type="button"
-													onClick={header.column.getToggleSortingHandler()}
-													className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
-												>
-													{flexRender(header.column.columnDef.header, header.getContext())}
-													{sorted === "asc" ? (
-														<ArrowUp className="h-3.5 w-3.5" />
-													) : sorted === "desc" ? (
-														<ArrowDown className="h-3.5 w-3.5" />
-													) : (
-														<ArrowUpDown className="h-3.5 w-3.5 opacity-40" />
-													)}
-												</button>
-											) : (
-												flexRender(header.column.columnDef.header, header.getContext())
-											)}
-										</TableHead>
-									);
-								})}
-							</TableRow>
-						))}
-					</TableHeader>
-					<TableBody aria-busy={isLoading}>
-						{isLoading ? (
-							<TableSkeletonRows columns={visibleColCount} />
-						) : rows.length > 0 ? (
-							rows.map((row) => {
-								if (row.getIsGrouped()) {
-									const season = (row.getValue("season") as string | undefined) ?? "";
-									const isExpanded = row.getIsExpanded();
-									return (
-										<TableRow
-											key={row.id}
-											id={seasonAnchorId(season)}
-											className="cursor-pointer bg-muted/20 hover:bg-muted/40 border-y"
-											onClick={row.getToggleExpandedHandler()}
-										>
-											<TableCell colSpan={visibleColCount} className="py-2.5">
-												<div className="flex items-center gap-2">
-													<ChevronDown
-														className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${!isExpanded ? "-rotate-90" : ""}`}
-													/>
-													<SeasonBadge season={season} />
-													<span className="text-xs text-muted-foreground">
-														{row.subRows.length} package{row.subRows.length !== 1 ? "s" : ""}
-													</span>
-												</div>
-											</TableCell>
-										</TableRow>
-									);
-								}
-								return (
-									<TableRow
-										key={row.id}
-										data-state={row.getIsSelected() && "selected"}
-									>
-										{row.getVisibleCells().map((cell) => {
-											const isCenteredColumn = cell.column.id === "status";
-											return (
-												<TableCell
-													key={cell.id}
-													className={`${cell.column.id === "action" ? "w-16" : ""} ${isCenteredColumn ? "text-center" : ""}`}
-												>
-													{renderCell(cell)}
-												</TableCell>
-											);
-										})}
-									</TableRow>
-								);
-							})
-						) : (
-							<TableRow>
-								<TableCell colSpan={visibleColCount} className="h-24 text-center">
-									No results.
+			<Table aria-label="Packages" aria-busy={isLoading} className="block tabular-nums @4xl:table @4xl:table-fixed">
+				<TableHeader className="block bg-surface-raised text-xs @4xl:table-header-group">
+					<TableRow className="flex items-center justify-between px-2 hover:bg-transparent @4xl:table-row">
+						{table.getVisibleLeafColumns().map(column => {
+							const sorted = column.getIsSorted();
+							const Icon = sorted === "asc" ? ArrowUp : sorted === "desc" ? ArrowDown : ArrowUpDown;
+							const title = column.columnDef.header;
+							return (
+								<TableHead key={column.id} scope="col"
+									aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
+									className={cn("content-center", widths[column.id], !column.getCanSort() && "@max-4xl:sr-only", column.id === "name" && "@4xl:pl-4")}
+								>
+									{column.getCanSort() ? (
+										<button type="button" onClick={column.getToggleSortingHandler()} className="inline-flex min-h-8 items-center gap-1 hover:text-foreground">
+											{String(title)} <Icon className="size-3.5" />
+										</button>
+									) : String(title)}
+								</TableHead>
+							);
+						})}
+					</TableRow>
+				</TableHeader>
+				<TableBody className="block @4xl:table-row-group">
+					{isLoading ? <TableSkeletonRows columns={count} /> : rows.length === 0 ? (
+						<TableRow className="block @4xl:table-row">
+							<TableCell colSpan={count} className="block p-8 text-center whitespace-normal @4xl:table-cell">
+								<ListStatus kind="empty">No packages found.</ListStatus>
+							</TableCell>
+						</TableRow>
+					) : rows.map(row => {
+						const pkg = row.original;
+						if (row.getIsGrouped()) {
+							const open = row.getIsExpanded();
+							return (
+								<TableRow key={row.id} className={cn("block bg-surface-raised @4xl:table-row", open && "bg-accent text-accent-foreground hover:bg-accent")}>
+									<TableCell colSpan={count} className="block p-0 @4xl:table-cell">
+										<button type="button" id={row.id} aria-expanded={open} onClick={row.getToggleExpandedHandler()}
+											className="flex w-full items-center gap-2 px-4 py-3 text-left font-semibold whitespace-normal wrap-anywhere focus-visible:-outline-offset-4">
+											<ChevronDown className={cn("size-4 shrink-0", !open && "-rotate-90")} />
+											{pkg.season?.trim() || "N/A"}
+											<span className="ml-auto shrink-0 text-xs font-normal">
+												{row.subRows.length} package{row.subRows.length !== 1 ? "s" : ""}
+											</span>
+										</button>
+									</TableCell>
+								</TableRow>
+							);
+						}
+
+						const prices = pkg.rooms.filter(room => room.enabled).map(room => room.price);
+						const source = pkg.source ?? "manual";
+						const editUrl = `/packages/edit/${pkg._id}`;
+						return (
+							<TableRow key={row.id} className="relative grid grid-cols-2 items-start gap-3 p-4 hover:bg-surface-hover @4xl:table-row">
+								<TableHead scope="row" className="col-span-full h-auto py-0 pr-10 pl-0 whitespace-normal text-foreground @4xl:py-4 @4xl:pr-2 @4xl:pl-4">
+									<div className="flex items-start gap-2">
+										<Button onClick={() => handlePreview(pkg)} size="icon-sm" variant="ghost" aria-label={`Preview and copy ${pkg.name}`}>
+											<Copy />
+										</Button>
+										<div className="min-w-0 wrap-anywhere">
+											<Link href={editUrl} className="block text-primary hover:underline">{pkg.name || "N/A"}</Link>
+											<span className="text-xs font-normal text-muted-foreground">{pkg.duration} · {pkg.year}</span>
+										</div>
+									</div>
+								</TableHead>
+								<TableCell className={field}>
+									<span aria-hidden="true" className={caption}>From / pax</span>
+									{prices.length ? <strong>{formatCurrency(Math.min(...prices))}</strong> : "No enabled rooms"}
+									<div className="text-xs text-muted-foreground">{pkg.flights.length} departure{pkg.flights.length !== 1 ? "s" : ""}</div>
+								</TableCell>
+								<TableCell className={field}>
+									<span aria-hidden="true" className={caption}>Status</span>
+									<PackageStatus pkg={pkg} />
+								</TableCell>
+								<TableCell className={cn(field, "col-span-full")}>
+									<span aria-hidden="true" className={caption}>Sections</span>
+									<Sections pkg={pkg} />
+								</TableCell>
+								<TableCell className={field}>
+									<span aria-hidden="true" className={caption}>Source</span>
+									<Tooltip>
+										<TooltipTrigger className="underline decoration-dotted underline-offset-4">{source}</TooltipTrigger>
+										<TooltipContent className="max-w-60">{sourceDescriptions[source]}</TooltipContent>
+									</Tooltip>
+								</TableCell>
+								<TableCell className={field}>
+									<span aria-hidden="true" className={caption}>Created</span>
+									{new Date(pkg.created_at).toLocaleDateString("en-GB")}
+								</TableCell>
+								<TableCell className="absolute top-4 right-4 p-0 @4xl:static @4xl:p-2">
+									<DropdownMenu>
+										<DropdownMenuTrigger asChild>
+											<Button variant="ghost" size="icon-sm" aria-label={`Actions for ${pkg.name}`}><MoreHorizontal /></Button>
+										</DropdownMenuTrigger>
+										<DropdownMenuContent align="end">
+											<DropdownMenuItem asChild>
+												<Link href={editUrl}><PencilIcon /> Edit</Link>
+											</DropdownMenuItem>
+											<DropdownMenuItem variant="destructive" onSelect={() => handleArchive(pkg)}>
+												<Archive /> Archive
+											</DropdownMenuItem>
+										</DropdownMenuContent>
+									</DropdownMenu>
 								</TableCell>
 							</TableRow>
-						)}
-					</TableBody>
-				</Table>
-			</TooltipProvider>
-		</div>
+						);
+					})}
+				</TableBody>
+			</Table>
+		</TooltipProvider>
 	);
 }
