@@ -1,23 +1,33 @@
 # #126 release review
 
-**Hold accessibility sign-off.** Staff can save and recover revisions on `migration/nextjs-upgrade` at `c7f0dbcfe4988b79085dc40e81b4cc05a6e2ad55`. A low-contrast inquiry badge and three groups of accessible names still need attention. Retest the merged correction with the [short replay](replay.md). No release or rollback ran.
+**The production retest confirmed all four fixes in [#156](https://github.com/hasififwat/hasififwat-mkm-quotation-management-system/pull/156).** The original hold is cleared for this scope. Native VoiceOver and the WebKit schedule dialog focus guards remain open. No release or rollback ran.
+
+## Production retest
+
+Tested QA merge `6a566724016dbc0993e56162c1dfa29c73ae0a3d` with `pnpm build` and Next 16.3.4 in production mode. Every file outside this evidence directory matched `migration/nextjs-upgrade` at `d342ade7a2db3f2f11e33207c23a8b38c0a2d343`. This retest used a fresh local L5 fixture. The full save, permission and operations results below belong to the earlier build.
+
+Chromium 159.0.8154.6 and WebKit 27.2 each returned `[]` in the [short replay](replay.md). Both checked login, sign-up, 404, client profile, package sync, quotation creation, edit and saved review. Neither engine found document overflow in light or dark at 320, 390, 768 or 1440 px. Axe 4.14.1 ran WCAG 2.0/2.1 A and AA rules at 320 and 1440 px. All 15 previously flagged combinations per engine cleared.
+
+The [additional checks](../QA-accessibility/check.mjs) passed 54 scans per engine at 390, 768 and 1440 px in both themes. The selected Open badge measured **5.91:1** in light mode and **6.59:1** in dark. The CSV controls kept their visible names before selection, while reading and after selection. The builder exposed “3. Add-ons & Discounts” on desktop and “3. Extras (Add-ons & Discounts)” at smaller widths. Keyboard focus checks passed. Axe still requires manual contrast review for non-text characters and overlapping elements.
+
+Both browsers exposed “Open in New Tab (issued PDF)” and “Open in New Tab (reconstructed PDF)” at all four widths. The latter used [D2’s browser-only provenance override](replay.md#exact-names-after-156). The warning and download labels distinguished the two states. No legacy PDF was regenerated. Inline and download bytes matched the fresh fixture baseline. Quotation, item, family, receipt and artifact dumps were byte-identical before and after. Cleanup removed the private run directory and verified all three ports closed.
 
 The [live issue](https://github.com/hasififwat/hasififwat-mkm-quotation-management-system/issues/126) and first-parent history agree on all 28 prerequisites, including L5, B8, O3, O4 and O5. The [rollback plan](rollback.md) lists each PR and commit in reverse integration order. The [decision log](decisions.tsv) records the build and retest choices.
 
-## What blocks sign-off
+## Original findings on `c7f0dbcf`
 
-Chromium 159.0.8154.6 and WebKit 27.2 reproduced these axe-core 4.14.1 findings on two independent fixtures. The route replay exits nonzero. Disabling CSS transitions eliminated transient contrast reports during theme changes. The following remained.
+Chromium 159.0.8154.6 and WebKit 27.2 reproduced these axe-core 4.14.1 findings on two independent fixtures. The original route replay exited nonzero. Disabling CSS transitions eliminated transient contrast reports during theme changes. The following remained.
 
-| Surface | What staff encounter |
+| Surface | What staff encountered before #156 |
 | --- | --- |
-| Client profile, selected inquiry, light 1440×950 | The 12px Open badge uses #007a55 on #d1e6f2. Both engines reported **4.16:1** against 4.5:1. Inspect the [summary](../../../../src/features/clients/InquiryComparison.tsx#L514) and [open tone](../../../../src/features/clients/ClientExpandedQuotations.tsx#L55). |
-| [Sync](../../../../src/app/(protected)/packages/sync/page.tsx#L71), both themes and widths | File buttons expose the CSV title but omit the visible chooser instruction. Check whether the instruction belongs in a separate description. |
-| [Create and Edit](../../../../src/features/quotation/QuotationBuilder.tsx#L1174), both themes and widths | The visible step numbers and labels differ from the spoken names. Desktop step 3 reads “Add-ons & Discounts” but its name is “3. Extras (Add-ons & Discounts)”. Check all four steps and phone abbreviations. |
-| [Saved review](../../../../src/features/quotation/components/SavedQuotationPdf.tsx#L82), both themes at 1440 | “Open in New Tab” becomes “Open issued PDF in new tab”. The visible phrase is interrupted, which can affect speech commands. The phone label “Open” passed. |
+| Client profile, selected inquiry, light 1440×950 | The 12px Open badge used #007a55 on #d1e6f2. Both engines reported **4.16:1** against 4.5:1. Inspect the [summary](https://github.com/hasififwat/hasififwat-mkm-quotation-management-system/blob/c7f0dbcfe4988b79085dc40e81b4cc05a6e2ad55/src/features/clients/InquiryComparison.tsx#L514) and [open tone](https://github.com/hasififwat/hasififwat-mkm-quotation-management-system/blob/c7f0dbcfe4988b79085dc40e81b4cc05a6e2ad55/src/features/clients/ClientExpandedQuotations.tsx#L55). |
+| [Sync](https://github.com/hasififwat/hasififwat-mkm-quotation-management-system/blob/c7f0dbcfe4988b79085dc40e81b4cc05a6e2ad55/src/app/(protected)/packages/sync/page.tsx#L71), both themes and widths | File buttons exposed the CSV title but omitted the visible chooser instruction. |
+| [Create and Edit](https://github.com/hasififwat/hasififwat-mkm-quotation-management-system/blob/c7f0dbcfe4988b79085dc40e81b4cc05a6e2ad55/src/features/quotation/QuotationBuilder.tsx#L1174), both themes and widths | The visible step numbers and labels differed from the spoken names. Desktop step 3 read “Add-ons & Discounts” but its name was “3. Extras (Add-ons & Discounts)”. |
+| [Saved review](https://github.com/hasififwat/hasififwat-mkm-quotation-management-system/blob/c7f0dbcfe4988b79085dc40e81b4cc05a6e2ad55/src/features/quotation/components/SavedQuotationPdf.tsx#L82), both themes at 1440 | “Open in New Tab” became “Open issued PDF in new tab”. The name interrupted the visible phrase, which could affect speech commands. The phone label “Open” passed. |
 
 The last three are `label-content-name-mismatch` reports. Each engine flagged 15 route/theme/width combinations in the focused replay. Automated results do not establish speech or screen reader behavior. WebKit also emitted a fetch error while leaving Packages. A separate navigation replay showed cancelled requests and a failed Next route fetch for quotation creation. Both lists still loaded. One extra sign-in timed out on the local backend. Repeating it succeeded. Neither cause is established.
 
-## What passed
+## Full review on `c7f0dbcfe4988b79085dc40e81b4cc05a6e2ad55`
 
 Node 24.19.0 and pnpm 11.20.0 passed lint (47 warnings, no errors), typecheck, 864 tests, the overlapping 127 complete-submission tests, production build and the one-page PDF raster comparison with two images. The bounded integrity self-test detected all injected auth and association defects. The build used the clean application and loopback settings. The snapshot alone lacks workspace build policy and its B5 fixture fails TypeScript. Neither was part of the production bundle.
 

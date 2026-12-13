@@ -28,7 +28,15 @@ Use Node 24, pnpm 11, Poppler and the installed Convex local binary. Keep these 
    (cd "$r" && node routes.mjs webkit accessibility)
    ```
 
-4. Run both commands even if the first fails. The old build reports 15 affected combinations per browser. Require an empty findings array on the candidate and inspect visible text against names at each breakpoint. Stop the owned web server and run `node "$c" stop`. Remove the private dumps, extra account files, logs and local captures from the owned directory. Check all three listeners are gone between runs.
+4. Run both commands even if the first fails. The original `c7f0dbcf` build reports 15 affected combinations per browser. Require an empty findings array on the candidate and inspect visible text against names at each breakpoint. Run the extra name checks below before cleanup. Stop the owned web server and run `node "$c" stop`. Remove the private dumps, extra account files, logs and local captures from the owned directory. Check all three listeners are gone between runs.
+
+## Exact names after #156
+
+The [D2 check](../D2/check.mjs#L126) uses a **partial** role name, `Open issued PDF`. Those words no longer appear together. In the replay copy use `Open in New Tab (issued PDF)` or a pattern such as `/^Open in New Tab \(issued PDF\)$/`. The href and `Download issued PDF` stay unchanged. The visible phone text is still “Open”. Keep the original D2 evidence intact.
+
+For the reconstructed label, use only the browser response override in [D2 permissions](../D2/permissions.mjs#L36) on a second tab. Use the latest revision ID from `current.json` and override its ready status provenance to `legacy_reconstruction`. Stop before inquiry mutations. Check the warning, `Download reconstructed PDF` and the exact link name `Open in New Tab (reconstructed PDF)` at 320, 390, 768 and 1440 px. Both variants must target the same revision URL.
+
+For the extra contrast, keyboard and upload states, copy [#156’s check](../QA-accessibility/check.mjs) into the run directory. Substitute 3949 and 15082 for 3950 and 15084. Before running `node check.mjs after`, write the SHA-256 of the authenticated inline PDF response for the latest revision to the private `hash` file as lowercase hex without a newline. This checks stability within the run. It does not compare across different fixtures. Repeat the dump and compare it to `current.json` before cleanup.
 
 ## Full checks
 

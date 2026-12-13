@@ -1,11 +1,12 @@
 # Rollback plan for #126
 
-Planning only. The first-parent range from `0091e415` (after #125) through `c7f0dbcf` contains exactly these 28 squash commits. Read down for a full reversal. For a single regression, include its dependent changes first and inspect shared files for later edits. For example, undo B8 through B3 before D4. Undo O3 and O1 before D4 too. Keep unrelated fixes in place.
+Planning only. The first-parent range from `0091e415` (after #125) through `d342ade7` contains the 28 prerequisites and the #156 accessibility correction. Read down for a full reversal. For a single regression, include its dependent changes first and inspect shared files for later edits. For example, undo B8 through B3 before D4. Undo O3 and O1 before D4 too. Keep unrelated fixes in place.
 
 Pause affected writes and drain open editors before a coordinated reversal. Resolve uncertain submissions against their original actor and receipt before changing clients. Reload loses in-memory drafts. Preserve a verified backup of rows, auth configuration and PDF storage. Rehearse inverse commits on a branch and review the resulting web and Convex diff together. Withdraw callers before removing backend support. Keep validators and auth checks for cached clients. A forward correction is safer where reverting would reopen an unsafe write path.
 
 | PR and commit | Effect and check before reopening |
 | --- | --- |
+| #156 QA accessibility `d342ade7` | Revert before the underlying client, sync, builder or saved review changes in a full rollback. An isolated revert restores the low-contrast Open badge and name mismatches. Prefer a focused correction and repeat both browser checks. No data, auth or PDF storage change. |
 | #154 B8 `c7f0dbcf` | Removes inline reauthentication. Resolve pending saves first. Retest actor conflicts and expiry. |
 | #153 B7 `918a4267` | Removes Review. Recheck direct validation, modal Enter and single submission. |
 | #152 B6 `15cbf086` | Restores old extras controls. Guard fractional pax and recheck retained discounts. |
