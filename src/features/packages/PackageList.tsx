@@ -5,6 +5,8 @@ import { Card } from "~/components/ui/card";
 import { ListChoices } from "~/components/ui/list-choices";
 import { ListStatus } from "~/components/ui/list-controls";
 import { TableToolbar } from "~/components/ui/table-toolbar";
+import { packageAvailabilities, packageAvailability } from "~/domain/package-availability";
+import { useMalaysiaDate } from "~/hooks/useMalaysiaDate";
 import { useDebouncedSearch } from "~/hooks/useDebounce";
 import type { PackageWithRooms } from "./components/PackageListTable/columns";
 import { DataTable } from "./components/PackageListTable/data-table";
@@ -29,6 +31,11 @@ export default function PackageList({ result, searchTerm }: Props) {
 	const [preview, setPreview] = useState<PackageWithRooms | null>(null);
 	const [selectedSeasons, setSeasons] = useState<string[]>([]);
 	const [selectedStatuses, setStatuses] = useState<string[]>([]);
+	const [selectedAvailability, setAvailability] = useState<string[]>([]);
+	const today = useMalaysiaDate();
+	const packages = useMemo(() => Array.isArray(result) && today
+		? result.map(pkg => ({ ...pkg, availability: packageAvailability(pkg.flights, today) }))
+		: [], [result, today]);
 	const seasons = useMemo(() => {
 		const values = new Set(selectedSeasons);
 		if (Array.isArray(result)) {
@@ -36,10 +43,11 @@ export default function PackageList({ result, searchTerm }: Props) {
 		}
 		return Array.from(values).sort();
 	}, [result, selectedSeasons]);
-	const filteredData = useMemo(() => Array.isArray(result) ? result.filter(pkg =>
+	const filteredData = useMemo(() => packages.filter(pkg =>
 		(!selectedSeasons.length || selectedSeasons.includes(pkg.season ?? "")) &&
-		(!selectedStatuses.length || selectedStatuses.includes(pkg.status))
-	) : [], [result, selectedSeasons, selectedStatuses]);
+		(!selectedStatuses.length || selectedStatuses.includes(pkg.status)) &&
+		(!selectedAvailability.length || selectedAvailability.includes(pkg.availability))
+	), [packages, selectedSeasons, selectedStatuses, selectedAvailability]);
 
 	return (
 		<Card className="@container min-w-0 gap-0 overflow-hidden py-0 [&_:is(button,a,input)]:scroll-mt-24" aria-label="Package directory" role="region">
@@ -71,11 +79,20 @@ export default function PackageList({ result, searchTerm }: Props) {
 					actions={selectedStatuses.length ? [{ label: "Clear filter", onClick: () => setStatuses([]) }] : []}
 					compact
 				/>
+				<ListChoices
+					label="Availability"
+					searchLabel="Find availability"
+					choices={packageAvailabilities.map(id => ({ id, label: id, checked: selectedAvailability.includes(id) }))}
+					activeCount={selectedAvailability.length}
+					onToggle={id => setAvailability(prev => toggle(prev, id))}
+					actions={selectedAvailability.length ? [{ label: "Clear filter", onClick: () => setAvailability([]) }] : []}
+					compact
+				/>
 			</TableToolbar>
 			{result instanceof Error ? (
 				<ListStatus kind="error">Could not load packages. Reload to try again.</ListStatus>
 			) : (
-				<DataTable data={filteredData} handlePreview={setPreview} isLoading={result === undefined} />
+				<DataTable data={filteredData} handlePreview={setPreview} isLoading={result === undefined || !today} />
 			)}
 			{preview && (
 				<PackagePreviewModal pkg={preview} open onOpenChange={open => { if (!open) setPreview(null); }} />
