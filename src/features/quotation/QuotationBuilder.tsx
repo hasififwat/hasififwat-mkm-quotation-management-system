@@ -53,6 +53,8 @@ import type { ClientSummary } from "~/features/clients/types";
 import { CreateClientModal } from "./components/CreateClientModal";
 import type { ClientsListResult, QuotationPackage } from "./loader-utils";
 import type { QuotationFormInput, QuotationFormValues } from "./schema";
+import { malaysiaDate, quotationPackages } from "~/domain/package-availability";
+import { useMalaysiaDate } from "~/hooks/useMalaysiaDate";
 import { draftPricing, quotationCents } from "~/domain/quotation-pricing";
 import { priceError } from "~/domain/submission-validation";
 import { quotationFormSchema } from "./schema";
@@ -451,9 +453,8 @@ function FlightSelection({
 					<FieldLabel htmlFor="flight_id">Flight Selection</FieldLabel>
 					<Select
 						name={field.name}
-						value={field.value}
-						disabled={!selectedPackage.flights.length}
-						onValueChange={field.onChange}
+						value={selectedPackage.flights.some(flight => flight._id === field.value) ? field.value : ""}
+						onValueChange={value => { if (value) field.onChange(value); }}
 					>
 						<SelectTrigger
 							id="flight_id"
@@ -462,10 +463,10 @@ function FlightSelection({
 							aria-invalid={fieldState.invalid}
 							aria-describedby={fieldState.invalid ? "flight-error" : undefined}
 						>
-							<SelectValue placeholder={selectedPackage.flights.length ? "Select a flight" : "No flights available"} />
+							<SelectValue placeholder="Select a flight" />
 						</SelectTrigger>
 						<SelectContent position="popper" className="w-(--radix-select-trigger-width) wrap-anywhere">
-							{selectedPackage.flights?.map((flight) => (
+							{selectedPackage.flights.map((flight) => (
 								<SelectItem key={String(flight._id)} value={String(flight._id)}>
 									{flight.flight && `${flight.flight} · `}
 									{flight.departure_date} ({flight.departure_sector}) to {flight.return_date} ({flight.return_sector})
@@ -476,7 +477,7 @@ function FlightSelection({
 
 					{fieldState.invalid && (
 						<FieldError id="flight-error">
-							{selectedPackage.flights.length ? fieldState.error?.message : "Choose a package with an available flight."}
+							{fieldState.error?.message}
 						</FieldError>
 					)}
 				</Field>
@@ -575,7 +576,7 @@ export default function QuotationBuilder({
 	const revisionFlight = useRef(false);
 	const [selectionMode, setSelectionMode] = useState<"retain" | "replace">(revisionSource ? "retain" : "replace");
 	const [packageChange, setPackageChange] = useState<
-		| { kind: "switch"; target: QuotationPackage }
+		| { kind: "switch"; id: string }
 		| { kind: "review"; catalog: QuotationPackage[]; id: string }
 		| null
 	>(null);
@@ -587,7 +588,8 @@ export default function QuotationBuilder({
 	const submissionPending = useRef(false);
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const [isReviewing, setIsReviewing] = useState(false);
-	const [packageOptions, setPackageOptions] = useState(allPackages);
+	const [catalog, setCatalog] = useState(allPackages);
+	const today = useMalaysiaDate();
 	const [saveError, setSaveError] = useState<{ message: string; conflict?: "selection" | "stale" } | null>(null);
 	const [reviewNotice, setReviewNotice] = useState("");
 	const [refreshState, setRefreshState] = useState<RefreshSnapshotState>({ status: "idle" });
@@ -683,10 +685,21 @@ export default function QuotationBuilder({
 	const pricing = draftPricing(rooms, addons, discounts);
 	const [showBreakdown, setShowBreakdown] = useState(false);
 	const packageId = useWatch({ control: methods.control, name: "package_id" });
+	const flightId = useWatch({ control: methods.control, name: "flight_id" });
+	const unchangedLegacySelection = !revisionEnabled && qid && initialData &&
+		packageId === initialData.package_id && flightId === initialData.flight_id ? initialData : undefined;
+	const packageOptions = useMemo(() => today
+		? quotationPackages(catalog, today, unchangedLegacySelection)
+		: [], [catalog, today, unchangedLegacySelection]);
 	const selectedPackage = packageOptions.find(pkg => pkg._id === packageId) ?? null;
+	const catalogPackage = catalog.find(pkg => pkg._id === packageId) ?? null;
+	const reviewCatalog = packageChange?.kind === "review" ? packageChange.catalog : null;
+	const reviewOptions = useMemo(() => reviewCatalog && today
+		? quotationPackages(reviewCatalog, today)
+		: [], [reviewCatalog, today]);
 	const target = packageChange?.kind === "review"
-		? packageChange.catalog.find(pkg => pkg._id === packageChange.id)
-		: packageChange?.target;
+		? reviewOptions.find(pkg => pkg._id === packageChange.id)
+		: packageOptions.find(pkg => pkg._id === packageChange?.id);
 	const selectedClientId = useWatch({ control: methods.control, name: "client_id" });
 	const reviewingInquiry = revisionEnabled && !qid && Boolean(selectedClientId);
 	const inquiryQueries = useMemo((): RequestForQueries => reviewingInquiry ? {
@@ -742,13 +755,15 @@ export default function QuotationBuilder({
 		setCurrentStep(targetStep);
 	};
 
+	const selectedFlight = selectedPackage?.flights.find(item => item._id === flightId);
+	const staleSelection = today && selectionMode === "replace" && !unchangedLegacySelection &&
+		packageId && (!selectedPackage || (flightId && !selectedFlight));
 	const packageName = selectionMode === "retain"
 		? revisionSource?.saved_document.package_snapshot?.name || "Package not recorded"
-		: selectedPackage?.name || "No package selected";
-	const flightId = useWatch({ control: methods.control, name: "flight_id" });
+		: unchangedLegacySelection?.saved_document.package_snapshot?.name || catalogPackage?.name || "No package selected";
 	const flight = selectionMode === "retain"
 		? revisionSource?.saved_document.flight_snapshot
-		: selectedPackage?.flights.find(item => item._id === flightId);
+		: unchangedLegacySelection?.saved_document.flight_snapshot ?? selectedFlight;
 	const canSave = Boolean(qid) || currentStep === "extras" || currentStep === "review";
 	const saveLabel = !qid ? "Save new quotation" : revisionEnabled ? "Save new revision" : "Save changes";
 
@@ -757,13 +772,15 @@ export default function QuotationBuilder({
 		setIsReviewing(true);
 		try {
 			const latestPackages = await convex.query(api.packages.listWithRooms, {});
-			const latest = latestPackages.find((pkg) => String(pkg._id) === methods.getValues("package_id"));
+			const currentId = methods.getValues("package_id");
 			setSaveError(null);
 			if (revisionEnabled) {
-				setPackageChange({ kind: "review", catalog: latestPackages, id: latest?._id ?? "" });
+				setPackageChange({ kind: "review", catalog: latestPackages, id: currentId });
 				return;
 			}
-			setPackageOptions(latestPackages);
+			const latest = quotationPackages(latestPackages, malaysiaDate(Date.now()), unchangedLegacySelection)
+				.find(pkg => pkg._id === currentId);
+			setCatalog(latestPackages);
 			setCurrentStep("package");
 			if (!latest) {
 				setValue("package_id", "");
@@ -835,7 +852,7 @@ export default function QuotationBuilder({
 					setValue("flight_id", "");
 				}
 			}
-			setPackageOptions(packageChange.catalog);
+			setCatalog(packageChange.catalog);
 			setSelectionMode("replace");
 			if (revisionSession.kind === "rejected" && revisionSession.conflict === "selection") {
 				setRevisionSession({ kind: "editing" });
@@ -853,7 +870,7 @@ export default function QuotationBuilder({
 				if (!qid && (!destinationReviewed || reviewedInquiry?.selectedClientId !== data.client_id)) {
 					throw new Error("Review the Inquiry destination before saving. Your draft is kept.");
 				}
-				const attempt = beginRevisionAttempt(data, revisionSource, selectionMode === "retain" ? {mode: "retain"} : {mode: "replace", catalog: selectedPackage}, crypto.randomUUID(), revisionActor ?? "", qid ? undefined : reviewedInquiry?.destination);
+				const attempt = beginRevisionAttempt(data, revisionSource, selectionMode === "retain" ? {mode: "retain"} : {mode: "replace", catalog: catalogPackage}, crypto.randomUUID(), revisionActor ?? "", qid ? undefined : reviewedInquiry?.destination);
 				await commitRevision(attempt);
 			} catch (error) { setRevisionSession({kind: "rejected", message: error instanceof Error ? error.message : "Your draft is retained. Review its details before saving."}); }
 			return;
@@ -873,8 +890,8 @@ export default function QuotationBuilder({
 			adds_ons: sanitizeLineItems(data.adds_ons) ?? [],
 			discounts: sanitizeLineItems(data.discounts) ?? [],
 		};
-		const reviewed_context = selectedPackage && String(selectedPackage._id) === data.package_id
-			? selectedPackage.creation_context
+		const reviewed_context = catalogPackage && catalogPackage._id === data.package_id
+			? catalogPackage.creation_context
 			: undefined;
 		const payload = qid ? {
 			...basePayload, id: data.id ?? qid, expected_quotation_token: loadedRefreshToken.current, reviewed_context,
@@ -950,10 +967,14 @@ export default function QuotationBuilder({
 				>
 					<DialogHeader>
 						<DialogTitle>
-							{packageChange?.kind === "switch" ? `Switch to ${packageChange.target.name}?` : "Review catalog replacement"}
+							{packageChange?.kind === "switch"
+								? target ? `Switch to ${target.name}?` : "Package no longer available"
+								: "Review catalog replacement"}
 						</DialogTitle>
 						<DialogDescription>
-							{target && target._id !== packageId
+							{packageChange?.kind === "switch" && !target
+								? "This package has no upcoming departures. Cancel and choose another package."
+								: target && target._id !== packageId
 								? "Switching packages clears the flight and all room selections, including prices and passenger counts. Notes, add-ons and discounts stay in this draft."
 								: "Using the current catalog replaces saved details and removes unavailable flights and rooms. Compatible rooms keep their entered prices and passenger counts."}
 						</DialogDescription>
@@ -963,18 +984,17 @@ export default function QuotationBuilder({
 							Current catalog package
 							<select
 								className="mt-1 block w-full rounded-md border border-input bg-background p-2"
-								value={packageChange.id}
+								value={target?._id ?? ""}
 								onChange={event => setPackageChange({ ...packageChange, id: event.target.value })}
 							>
-								<option value="">{packageChange.catalog.length ? "Choose a package" : "No packages available"}</option>
-								{packageChange.catalog.map(pkg => <option key={pkg._id} value={pkg._id}>{pkg.name}</option>)}
+								<option value="">{reviewOptions.length ? "Choose a package" : "No packages available"}</option>
+								{reviewOptions.map(pkg => <option key={pkg._id} value={pkg._id}>{pkg.name}</option>)}
 							</select>
 						</label>
 					)}
 					{target && packageChange?.kind === "review" && (
 						<div className="space-y-2 text-sm">
 							<p className="font-medium">{target.name} · {target.duration}</p>
-							{!target.flights.length && <p>No flights available.</p>}
 							{target.flights.map(flight => <p key={flight._id}>{flight.departure_date} {flight.departure_sector} to {flight.return_date} {flight.return_sector}</p>)}
 							{target.rooms.filter(room => room.enabled).map(room => <p key={room.room_type}>{room.room_type} · Catalog RM {room.price.toFixed(2)}</p>)}
 						</div>
@@ -1008,6 +1028,16 @@ export default function QuotationBuilder({
 							</Link>
 						)}
 					</div>
+				</div>
+			)}
+			{staleSelection && !revisionLocked && (
+				<div role="alert" className="space-y-2 rounded-lg border border-destructive p-4 text-sm">
+					<p>{selectedPackage
+						? "The selected flight is no longer available. Choose another departure."
+						: "The selected package has no available departures. Choose another package."} Your other entries are still here.</p>
+					{currentStep !== "package" && (
+						<Button type="button" variant="outline" onClick={() => setCurrentStep("package")}>Review package selection</Button>
+					)}
 				</div>
 			)}
 			{reviewNotice && <p role="status" className="rounded-lg border bg-muted p-4 text-sm">{reviewNotice}</p>}
@@ -1351,6 +1381,9 @@ export default function QuotationBuilder({
 									))}
 									<Button type="button" variant="outline" className="h-auto max-w-full whitespace-normal" onClick={reviewLatestPackage} disabled={isReviewing}>{isReviewing ? "Loading catalog..." : "Review catalog to replace selection"}</Button>
 								</div> : <>
+								{unchangedLegacySelection && today && !selectedPackage && (
+									<p className="text-sm"><strong>Saved selection</strong> · {packageName}{flight && ` · ${flight.departure_date} to ${flight.return_date}`}</p>
+								)}
 								<Controller
 									name="package_id"
 									control={methods.control}
@@ -1374,7 +1407,8 @@ export default function QuotationBuilder({
 													"aria-describedby": fieldState.invalid ? "package-error" : undefined,
 												}}
 												options={option}
-												placeholder="Select a package"
+												placeholder={today && !packageOptions.length ? "No packages available" : "Select a package"}
+												disabled={!packageOptions.length}
 												optionValueKey="id"
 												optionsLabelKey="name"
 												value={field.value}
@@ -1401,7 +1435,7 @@ export default function QuotationBuilder({
 													if (!pkg || pkg._id === field.value) return;
 													if (field.value) {
 														reviewTrigger.current = null;
-														setPackageChange({ kind: "switch", target: pkg });
+														setPackageChange({ kind: "switch", id: pkg._id });
 													} else {
 														applyPackage(pkg);
 													}
