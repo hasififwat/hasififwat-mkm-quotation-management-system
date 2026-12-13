@@ -3,11 +3,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID, createHash } from 'node:crypto';
 import { typescriptLoader } from './load-typescript.mjs';
-import { state } from './submission-fixtures.mjs';
+import { FixtureDate, state } from './submission-fixtures.mjs';
 
 const sourcePath=path.resolve('convex/quotationRevisionSaves.ts');
 const source=fs.readFileSync(sourcePath,'utf8');
-const load=typescriptLoader(process.cwd());
+export function integrityLoader(overrides = new Map()) {
+  return typescriptLoader(process.cwd(), overrides, { Date: FixtureDate });
+}
+
+export function withoutFlightAssociation() {
+  const file = path.resolve('convex/lib/quotationAvailability.ts');
+  const original = fs.readFileSync(file, 'utf8');
+  const guard = 'if (!flight || flight.package_id !== pkg._id)';
+  assert.ok(original.includes(guard), 'Missing shared flight association guard');
+  return [file, original.replace(guard, 'if (!flight)')];
+}
+
+const load=integrityLoader();
 const { quotationSelectionContext }=load(path.resolve('src/domain/quotation-selection-context.ts'));
 const legacy=load(path.resolve('convex/quotations.ts'));
 const migration=load(path.resolve('convex/quotationFamilyMigration.ts'));
@@ -18,7 +30,7 @@ function fixture(authenticated=true) {
   for(const id of ['p1','p2']) {
     s.tables.packages.push({_id:id,name:id,year:'2026/2027',duration:'12 days',status:'active',updated_at:'2026-01-01'});
     s.tables.package_rooms.push({_id:`r${id}`,package_id:id,room_type:'Quad',price:100,enabled:true});
-    s.tables.package_flights.push({_id:`f${id}`,package_id:id,month:'Nov',departure_date:'2026-11-20',return_date:'2026-12-01',departure_sector:'KUL',return_sector:'JED'});
+    s.tables.package_flights.push({_id:`f${id}`,package_id:id,month:'Dec',departure_date:'2026-12-20',return_date:'2026-12-31',departure_sector:'KUL',return_sector:'JED'});
   }
   return s;
 }
@@ -40,10 +52,10 @@ async function migratedFamily(s) {
   return {id,family_id:s.tables.quotation_families.find(family=>family.current_revision_id===id)._id};
 }
 export async function verifyRevisionIntegrity(selfTest=false) {
-  const handlers=text=>typescriptLoader(process.cwd(),new Map([[sourcePath,text]]))(sourcePath);
-  const original=handlers(source).save;
-  async function check(text) {
-    const {save}=handlers(text);
+  const handlers=override=>integrityLoader(new Map([override]))(sourcePath);
+  const original=handlers([sourcePath, source]).save;
+  async function check(override) {
+    const {save}=handlers(override);
     const report={cases:0,successes:0,authFailures:0,associationFailures:0,adapterErrors:[]};
     for(const operation of ['create','append','inquiry-append']) for(const authenticated of [false,true]) for(const pkg of ['p1','p2','missing']) for(const flight of ['fp1','fp2','missing']) for(const client of ['client:1','missing']) for(const room of ['Quad','unknown',null]) for(const pax of [1,2]) for(const price of [0,100]) {
       const s=fixture();
@@ -63,7 +75,7 @@ export async function verifyRevisionIntegrity(selfTest=false) {
       let result;
       try { result=await save._handler(s.ctx,{command:c}); }
       catch(error) {
-        const known=/Not authenticated|Package unavailable|Selected flight does not belong|Client not found|At least one room|Selected room unavailable|INQUIRY_CLIENT_LOCKED/.test(error.message);
+        const known=error.data?.code === "QUOTATION_SELECTION_CONFLICT" || /Not authenticated|Client not found|At least one room|Selected room unavailable|INQUIRY_CLIENT_LOCKED/.test(error.message);
         if(valid || !known) report.adapterErrors.push({operation,authenticated,pkg,flight,client,room,error:error.message});
         continue;
       }
@@ -77,18 +89,19 @@ export async function verifyRevisionIntegrity(selfTest=false) {
     assert.ok(report.successes>0,'A valid authenticated witness is required');
     return report;
   }
-  const baseline=await check(source);
+  const baseline=await check([sourcePath, source]);
   assert.equal(baseline.adapterErrors.length,0,JSON.stringify(baseline.adapterErrors[0]));
   assert.equal(baseline.authFailures,0);assert.equal(baseline.associationFailures,0);
   const mutationTests=[];
   if(selfTest) {
-    const guards=[
-      ['auth','if (!actor) throw new Error("Not authenticated");', ''],
-      ['association','if (!flight || String(flight.package_id) !== String(pkg._id)) throw new Error("Selected flight does not belong to the selected package");','if (!flight) throw new Error("Selected flight does not belong to the selected package");'],
+    const authGuard = 'if (!actor) throw new Error("Not authenticated");';
+    assert.ok(source.includes(authGuard), 'Missing real authentication guard');
+    const guards = [
+      ['auth', [sourcePath, source.replaceAll(authGuard, '')]],
+      ['association', withoutFlightAssociation()],
     ];
-    for(const [name,guard,replacement] of guards) {
-      assert.ok(source.includes(guard),`Missing real guard ${name}`);
-      const mutant=await check(source.replaceAll(guard,replacement));
+    for (const [name, override] of guards) {
+      const mutant = await check(override);
       const detected=name==='auth'?mutant.authFailures>0:mutant.associationFailures>0;
       assert.ok(detected,`Undetected ${name} mutant`);mutationTests.push({name,detected});
     }

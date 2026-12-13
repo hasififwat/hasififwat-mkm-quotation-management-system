@@ -2,10 +2,9 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { typescriptLoader } from "./helpers/load-typescript.mjs";
+import { load } from "./helpers/submission-fixtures.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const load = typescriptLoader(repo);
 const packages = load(path.join(repo, "convex/packages.ts"));
 const quotations = load(path.join(repo, "convex/quotations.ts"));
 const { normalizePackageMutationPayload: normalize } = load(path.join(repo, "src/features/packages/utils/normalizePackageMutationPayload.ts"));

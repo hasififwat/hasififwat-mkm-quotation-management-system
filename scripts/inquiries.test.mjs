@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { test } from "node:test";
-import { create, form, load, packages, quotations, reviewedQuote, state } from "./helpers/submission-fixtures.mjs";
+import { create, FixtureDate, form, load, packages, quotations, reviewedQuote, state } from "./helpers/submission-fixtures.mjs";
 
 const inquiries = load(path.resolve("convex/inquiries.ts"));
 const clients = load(path.resolve("convex/clients.ts"));
@@ -248,7 +248,7 @@ test("inquiry commands and reads require authentication, and a due Inquiry canno
   await assert.rejects(inquiries.forClient._handler(anonymous, { client_id: "client:1" }), /Not authenticated/);
   await assert.rejects(inquiries.act._handler(anonymous, f.request(inquiry, { type: "close" })), /Not authenticated/);
   const oldDestination = await f.destination();
-  f.tables.inquiries[0].lifecycle.deadline = Date.now() - 1000;
+  f.tables.inquiries[0].lifecycle.deadline = FixtureDate.now() - 1000;
   await assert.rejects(f.act(inquiry, { type: "follow_up" }), code("INQUIRY_NOT_OPEN"));
   await assert.rejects(f.act(inquiry, { type: "close" }), code("INQUIRY_NOT_OPEN"));
   await assert.rejects(f.save(append(option, inquiry.cycle)), code("INQUIRY_OPTION_READ_ONLY"));

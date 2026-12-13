@@ -2,7 +2,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { typescriptLoader } from "./load-typescript.mjs";
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-export const load = typescriptLoader(repo);
+export class FixtureDate extends Date {
+  static now() { return Date.parse("2026-12-01T00:00:00Z"); }
+  constructor(...args) { super(...(args.length ? args : [FixtureDate.now()])); }
+}
+export const load = typescriptLoader(repo, undefined, { Date: FixtureDate });
 export const packages = load(path.join(repo, "convex/packages.ts"));
 export const quotations = load(path.join(repo, "convex/quotations.ts"));
 export const flights = load(path.join(repo, "convex/packageFlights.ts"));

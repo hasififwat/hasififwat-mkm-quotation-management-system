@@ -8,7 +8,8 @@ import { reserveBaseReference, assertRevisionVacant } from "./lib/quotationFamil
 import { auditOptionSave, editInquiryOption, inquiryDestination, placeNewOption } from "./lib/inquiryLifecycle";
 import { quotationSelectionContext } from "../src/domain/quotation-selection-context";
 import { getMappedHijriYear } from "../src/domain/umrah-years";
-import { requireDescriptions, requirePrices, requireFlightDates } from "../src/domain/submission-validation";
+import { requireAvailableSelection } from "./lib/quotationAvailability";
+import { requireDescriptions, requirePrices } from "../src/domain/submission-validation";
 
 const pricedLine = { price: v.number(), pax: v.number() };
 const replaceClient = v.object({ mode: v.literal("replace"), id: v.id("clients") });
@@ -89,6 +90,14 @@ export async function saveRevision(ctx: MutationCtx, actor: string, command: Sav
     if (!family || !source || source.family_id !== family._id || source.hijri_year !== family.hijri_year || source.sequence_num !== family.sequence_num) throw new Error("Invalid family and source identity");
     if (family.archived) throw new Error("Quotation family is archived");
     if (family.current_revision_id !== command.expected_current_id || source._id !== command.expected_current_id) conflict("QUOTATION_STALE_EDITOR", "A newer revision exists. Your draft has not been saved. Keep your entries and review the current revision.");
+  }
+  const selection = command.selection.mode === "retain" ? command.selection : {
+    ...command.selection,
+    ...requireAvailableSelection(
+      await ctx.db.get(command.selection.package_id), await ctx.db.get(command.selection.flight_id), nowMs,
+    ),
+  };
+  if (command.operation === "append" && family) {
     option = await editInquiryOption(ctx, family, command.client.mode, command.expected_inquiry_cycle, nowMs);
   }
   const savedItems = source ? await ctx.db.query("quotation_items").withIndex("by_quotation_id", q => q.eq("quotation_id", source!._id)).collect() : [];
@@ -115,12 +124,12 @@ export async function saveRevision(ctx: MutationCtx, actor: string, command: Sav
   let flight_snapshot: Doc<"quotations">["flight_snapshot"];
   let hotels_snapshot: Doc<"quotations">["hotels_snapshot"];
   let items: SavedItem[];
-  if (command.selection.mode === "retain") {
+  if (selection.mode === "retain") {
     if (!source) throw new Error("Create requires a reviewed selection");
     ({package_id, flight_id, package_snapshot, flight_snapshot, hotels_snapshot} = source);
     year = source.hijri_year;
     return_flight = source.frozen_document ? JSON.parse(source.frozen_document).return_flight ?? null : null;
-    const requested = command.selection.rooms;
+    const requested = selection.rooms;
     if (requested) {
       if (!requested.length || new Set(requested.map(room => room.source_item_id)).size !== requested.length) throw new Error("Invalid retained rooms");
       items = requested.map(value => {
@@ -130,12 +139,7 @@ export async function saveRevision(ctx: MutationCtx, actor: string, command: Sav
       });
     } else items = retained.filter(item => item.item_type === "room");
   } else {
-    const selection = command.selection;
-    const pkg = await ctx.db.get(selection.package_id);
-    const flight = await ctx.db.get(selection.flight_id);
-    if (!pkg || pkg.archived) throw new Error("Package unavailable");
-    if (!flight || String(flight.package_id) !== String(pkg._id)) throw new Error("Selected flight does not belong to the selected package");
-    requireFlightDates(flight);
+    const { pkg, flight } = selection;
     const [rooms, flights, hotels, meals] = await Promise.all([
       ctx.db.query("package_rooms").withIndex("by_package_id", q => q.eq("package_id", pkg._id)).collect(),
       ctx.db.query("package_flights").withIndex("by_package_id", q => q.eq("package_id", pkg._id)).collect(),
