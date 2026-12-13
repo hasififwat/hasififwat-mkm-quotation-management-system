@@ -1,0 +1,23 @@
+--- replay.mjs
++++ replay.mjs
+@@ -136,6 +136,20 @@
+   });
+   assert.equal(wrong.status(), 409);
+   assert.equal((await wrong.json()).code, "QUOTATION_ACTOR_CONFLICT");
++  const other = await browser.newContext({baseURL: "http://127.0.0.1:3949"});
++  const tab = await other.newPage();
++  const admin = await read("admin");
++  await tab.goto("/");
++  await tab.locator("[type=email]").fill(admin.email);
++  await tab.locator("[type=password]").fill(admin.password);
++  await button(tab, "Login").press("Enter");
++  await tab.waitForURL("**/packages");
++  const conflict = await other.request.post(update, { data: JSON.parse(body) });
++  assert.equal(conflict.status(), 409);
++  assert.equal((await conflict.json()).code, "QUOTATION_ACTOR_CONFLICT");
++  await other.close();
++  assert.deepEqual(await dump(), after);
++  console.log("Different signed-in user rejected without writes");
+   await page.bringToFront();
+   await ctx.clearCookies();
+   await post(page, () => retry.press("Enter"), 401);
