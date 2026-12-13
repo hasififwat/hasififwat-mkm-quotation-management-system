@@ -20,6 +20,7 @@ import { useMutation } from "convex/react";
 import {
 	Archive,
 	Eye,
+	History,
 	MoreHorizontal,
 	PencilIcon,
 } from "lucide-react";
@@ -34,6 +35,7 @@ import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -47,6 +49,15 @@ import {
 import { COLUMN_LABELS, type Quotation } from "./columns";
 import { cn } from "~/lib/utils";
 import { QuotationExpandedRow, savedAmount } from "./QuotationExpandedRow";
+
+const statusDots: Record<string, string> = {
+	active: "bg-emerald-500",
+	accepted: "bg-emerald-500",
+	draft: "bg-amber-500",
+	sent: "bg-blue-500",
+	revised: "bg-violet-500",
+	rejected: "bg-red-500",
+};
 
 function detailId(quotation: Quotation) {
 	return `quotation-${quotation.id}-details`;
@@ -92,13 +103,13 @@ export function DataTable<TValue>({
 
 	const handleArchive = useCallback(
 		async (quotation: Quotation) => {
-			if (!confirm("Archive this family? Saved revisions remain available in history.")) return;
+			if (!confirm("Archive this quotation and all its revisions? You can still view them in History.")) return;
 			try {
 				if (quotation.family_id) await archiveFamily({ family_id: quotation.family_id });
 				else await archiveQuotation({ id: quotation.id as Id<"quotations"> });
 				router.refresh();
 			} catch (error) {
-				toast.error(error instanceof Error ? error.message : "Could not archive quotation family");
+				toast.error(error instanceof Error ? error.message : "Could not archive quotation.");
 			}
 		},
 		[archiveQuotation, archiveFamily, router],
@@ -142,21 +153,22 @@ export function DataTable<TValue>({
 					</DropdownMenuTrigger>
 					<DropdownMenuContent align="end">
 						<DropdownMenuItem asChild>
-							<Link href={`/quotations/review/${quotation.id}`}><Eye />Preview</Link>
+							<Link href={`/quotations/review/${quotation.id}`}><Eye aria-hidden="true" />Preview</Link>
 						</DropdownMenuItem>
 						{quotation.family_id && <DropdownMenuItem asChild>
-							<Link href={`/quotations/${quotation.id}/history`}>Family history</Link>
+							<Link href={`/quotations/${quotation.id}/history`}><History aria-hidden="true" />Revision history</Link>
 						</DropdownMenuItem>}
 						{canEdit(quotation, archived) && <DropdownMenuItem asChild>
-							<Link href={`/quotations/edit/${quotation.id}`}><PencilIcon />Edit current</Link>
+							<Link href={`/quotations/edit/${quotation.id}`}><PencilIcon aria-hidden="true" />Edit</Link>
 						</DropdownMenuItem>}
-						{!archived && !quotation.inquiry_id && <DropdownMenuItem
-							onClick={() => handleArchive(quotation)}
-							className="text-muted-foreground"
-						>
-							<Archive className="mr-2 h-4 w-4" />
-							{quotation.family_id ? "Archive family" : "Archive"}
-						</DropdownMenuItem>}
+						{!archived && !quotation.inquiry_id && (
+							<>
+								<DropdownMenuSeparator />
+								<DropdownMenuItem variant="destructive" onClick={() => handleArchive(quotation)}>
+									<Archive aria-hidden="true" />Archive
+								</DropdownMenuItem>
+							</>
+						)}
 					</DropdownMenuContent>
 				</DropdownMenu>
 			);
@@ -200,7 +212,7 @@ export function DataTable<TValue>({
 						<div className="flex flex-wrap gap-x-3 gap-y-1 text-xs font-medium text-muted-foreground">
 							<Link className="hover:underline" href={`/quotations/review/${row.id}`}>Preview</Link>
 							{canEdit(row, archived) && (
-								<Link className="hover:underline" href={`/quotations/edit/${row.id}`}>Edit current</Link>
+								<Link className="hover:underline" href={`/quotations/edit/${row.id}`}>Edit</Link>
 							)}
 						</div>
 					</div>
@@ -233,20 +245,12 @@ export function DataTable<TValue>({
 
 			if (columnId === "status") {
 				const status = row.status;
-				let variant: "default" | "secondary" | "destructive" | "outline" =
-					"default";
-				switch (status) {
-					case "active": variant = "outline"; break;
-					case "closed": variant = "secondary"; break;
-					case "draft": variant = "secondary"; break;
-					case "sent": variant = "outline"; break;
-					case "accepted": variant = "default"; break;
-					case "revised": variant = "outline"; break;
-					case "superseded": variant = "secondary"; break;
-					case "rejected": variant = "destructive"; break;
-				}
-				const capStatus = status.charAt(0).toUpperCase() + status.slice(1);
-				return <Badge variant={variant}>{capStatus}</Badge>;
+				return (
+					<Badge variant="chip">
+						<span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", statusDots[status] ?? "bg-muted-foreground")} />
+						{status.charAt(0).toUpperCase() + status.slice(1)}
+					</Badge>
+				);
 			}
 
 			if (columnId === "action") {
