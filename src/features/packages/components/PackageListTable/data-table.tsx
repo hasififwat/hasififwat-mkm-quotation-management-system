@@ -19,7 +19,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { TableSkeletonRows } from "@/components/loading/TableSkeletonRows";
-import { badgeVariants } from "@/components/ui/badge";
+import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -31,7 +31,14 @@ import { ListStatus } from "@/components/ui/list-controls";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "~/lib/utils";
-import { columns, type PackageWithRooms } from "./columns";
+import { columns, type PackageListRow, type PackageWithRooms } from "./columns";
+
+const availabilityColors = {
+	Active: "bg-emerald-500",
+	Expired: "bg-muted-foreground",
+	Unscheduled: "bg-slate-400",
+	"Needs review": "bg-amber-500",
+};
 
 const sourceDescriptions = {
 	sync: "Created or matched by MFF sync and managed automatically",
@@ -116,7 +123,7 @@ const widths: Record<string, string> = {
 };
 
 interface DataTableProps {
-	data: PackageWithRooms[];
+	data: PackageListRow[];
 	handlePreview: (pkg: PackageWithRooms) => void;
 	isLoading: boolean;
 }
@@ -257,7 +264,13 @@ export function DataTable({ data, handlePreview, isLoading }: DataTableProps) {
 									</div>
 								</TableHead>
 								<TableCell className={field}>
-									{pkg.flights.length} departure{pkg.flights.length !== 1 ? "s" : ""}
+									<div className="flex flex-col items-start gap-1">
+										<Badge variant="chip">
+											<span aria-hidden="true" className={cn("size-1.5 rounded-full", availabilityColors[pkg.availability])} />
+											{pkg.availability}
+										</Badge>
+										<span>{pkg.flights.length} departure{pkg.flights.length !== 1 ? "s" : ""}</span>
+									</div>
 								</TableCell>
 								<TableCell className={field}>
 									<span aria-hidden="true" className={caption}>Status</span>

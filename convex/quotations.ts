@@ -1,3 +1,4 @@
+import { requireAvailableSelection } from "./lib/quotationAvailability";
 import { quotationRefreshToken, snapshotRefreshToken } from "./lib/quotationRefreshToken";
 import { SNAPSHOT_REFRESH_CONFLICT, SNAPSHOT_REFRESH_CONFLICT_MESSAGE } from "../src/domain/snapshot-refresh-review";
 import { readCurrentQuotations, quotationMatches, quotationReference, currentPage } from "./lib/currentQuotations";
@@ -615,28 +616,25 @@ export const create = mutation({
 		}
 		await assertLegacyWritesAllowed(ctx);
 		validateQuotationLines(args.payload);
-		const now = new Date().toISOString();
+		const nowMs = Date.now();
+		const now = new Date(nowMs).toISOString();
 
-		const allPackages = await ctx.db.query("packages").collect();
-		const selectedPackage = allPackages.find(
-			(candidate) => String(candidate._id) === args.payload.package_id,
-		);
-		if (!selectedPackage) {
-			throw new ConvexError({ code: "QUOTATION_SELECTION_CONFLICT", message: "This package is no longer available. Review the latest package before saving." });
-		}
-		if (selectedPackage.archived) {
-			throw new ConvexError({ code: "QUOTATION_SELECTION_CONFLICT", message: "This package has been archived. Choose an available package before saving." });
-		}
-		const hijriYear = getMappedHijriYear(selectedPackage.year);
-
-		const [allClients, allFlights, allPackageRooms, allPackageHotels, allPackageMeals] =
+		const [allPackages, allClients, allFlights, allPackageRooms, allPackageHotels, allPackageMeals] =
 			await Promise.all([
+				ctx.db.query("packages").collect(),
 				ctx.db.query("clients").collect(),
 				ctx.db.query("package_flights").collect(),
 				ctx.db.query("package_rooms").collect(),
 				ctx.db.query("package_hotels").collect(),
 				ctx.db.query("package_meals").collect(),
 			]);
+
+		const { pkg: selectedPackage, flight: selectedFlight } = requireAvailableSelection(
+			allPackages.find(pkg => pkg._id === args.payload.package_id) ?? null,
+			allFlights.find(flight => flight._id === args.payload.flight_id) ?? null,
+			nowMs,
+		);
+		const hijriYear = getMappedHijriYear(selectedPackage.year);
 
 		if (args.payload.reviewed_context !== quotationSelectionContext(
 			selectedPackage, allPackageRooms, allFlights, allPackageHotels, allPackageMeals,
@@ -651,18 +649,6 @@ export const create = mutation({
 			throw new Error("Client not found");
 		}
 
-		const selectedFlight = allFlights.find(
-			(candidate) => String(candidate._id) === args.payload.flight_id,
-		);
-		if (!selectedFlight) {
-			throw new Error("Flight not found");
-		}
-
-		if (String(selectedFlight.package_id) !== args.payload.package_id) {
-			throw new Error("Selected flight does not belong to the selected package");
-		}
-
-		requireFlightDates(selectedFlight);
 		if (args.payload.selected_rooms.length === 0) {
 			throw new Error("At least one room selection is required");
 		}
@@ -1197,7 +1183,8 @@ export const update = mutation({
 		const replaceFlightSnapshot = args.payload.flight_id !== quotation.flight_id || !quotation.flight_snapshot;
 		const replaceHotelsSnapshot = packageChanged || !quotation.hotels_snapshot;
 
-		const now = new Date().toISOString();
+		const nowMs = Date.now();
+		const now = new Date(nowMs).toISOString();
 
 		const [allClients, allPackages, allFlights, allPackageRooms, allPackageHotels, allPackageMeals] = await Promise.all([
 			ctx.db.query("clients").collect(),
@@ -1235,11 +1222,14 @@ export const update = mutation({
 			throw new Error("Flight not found");
 		}
 
-		if (String(selectedFlight.package_id) !== args.payload.package_id) {
-			throw new Error("Selected flight does not belong to the selected package");
+		if (packageChanged || args.payload.flight_id !== quotation.flight_id) {
+			requireAvailableSelection(selectedPackage, selectedFlight, nowMs);
+		} else {
+			if (selectedFlight.package_id !== selectedPackage._id) {
+				throw new Error("Selected flight does not belong to the selected package");
+			}
+			requireFlightDates(selectedFlight);
 		}
-
-		requireFlightDates(selectedFlight);
 		if (args.payload.selected_rooms.length === 0) {
 			throw new Error("At least one room selection is required");
 		}

@@ -3,18 +3,17 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import Module, { createRequire } from "node:module";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { typescriptLoader } from "./helpers/load-typescript.mjs";
 
-const { verifyRevisionIntegrity } = await import("./helpers/revision-integrity.mjs");
+const { integrityLoader, withoutFlightAssociation, verifyRevisionIntegrity } = await import("./helpers/revision-integrity.mjs");
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(path.join(repo, "package.json"));
 const ts = require("typescript");
-const authServer = await import("@convex-dev/auth/server");
 const sourcePath = path.join(repo, "convex/quotations.ts");
 const loadSupporting = typescriptLoader(repo);
 const { quotationSelectionContext } = loadSupporting(path.join(repo, "src/domain/quotation-selection-context.ts"));
@@ -36,25 +35,12 @@ for (let i = 0; i < args.length; i++) {
 assert.equal(ts.version, "5.9.3", "Reconfirm the checker against the changed TypeScript version");
 assert.equal(require("convex/package.json").version, "1.45.0", "Reconfirm the adapter against the changed Convex version");
 
-function loadActualHandlers(source) {
-  const compiled = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  });
-  const mod = new Module(sourcePath, undefined);
-  mod.filename = sourcePath;
-  mod.paths = Module._nodeModulePaths(path.dirname(sourcePath));
-  const load = typescriptLoader(repo);
-  const nodeRequire = mod.require.bind(mod);
-  mod.require = (id) => {
-    if (id === "@convex-dev/auth/server") return authServer;
-    const filename = path.resolve(path.dirname(sourcePath), `${id}.ts`);
-    if (id.startsWith(".") && fs.existsSync(filename)) return load(filename);
-    return nodeRequire(id);
-  };
-  mod._compile(compiled.outputText, sourcePath);
-  assert.equal(typeof mod.exports.create._handler, "function");
-  assert.equal(typeof mod.exports.update._handler, "function");
-  return { create: mod.exports.create._handler, update: mod.exports.update._handler };
+function loadActualHandlers(source, overrides = new Map()) {
+  overrides.set(sourcePath, source);
+  const { create, update } = integrityLoader(overrides)(sourcePath);
+  assert.equal(typeof create._handler, "function");
+  assert.equal(typeof update._handler, "function");
+  return { create: create._handler, update: update._handler };
 }
 
 const now = "2026-01-01T00:00:00.000Z";
@@ -144,8 +130,12 @@ function* cases() {
                   yield { operation, authenticated, package_id, flight_id, client_id, room_type, pax, price };
 }
 
-async function check(source) {
+async function check(source, breakAssociationFor) {
   const handlers = loadActualHandlers(source);
+  if (breakAssociationFor) {
+    const mutant = loadActualHandlers(source, new Map([withoutFlightAssociation()]));
+    handlers[breakAssociationFor] = mutant[breakAssociationFor];
+  }
   const result = {
     cases: 0, successfulCalls: 0, rejectedCalls: 0, positiveWitnesses: { create: 0, update: 0 },
     properties: {
@@ -227,25 +217,6 @@ async function check(source) {
   return result;
 }
 
-function removeFlightGuard(source, operation) {
-  const ast = ts.createSourceFile(sourcePath, source, ts.ScriptTarget.Latest, true);
-  for (const statement of ast.statements) {
-    if (!ts.isVariableStatement(statement)) continue;
-    for (const declaration of statement.declarationList.declarations) {
-      if (declaration.name.getText(ast) !== operation || !declaration.initializer || !ts.isCallExpression(declaration.initializer)) continue;
-      const object = declaration.initializer.arguments[0];
-      assert.ok(ts.isObjectLiteralExpression(object));
-      const handler = object.properties.find((property) => property.name?.getText(ast) === "handler");
-      assert.ok(handler && ts.isPropertyAssignment(handler) && ts.isArrowFunction(handler.initializer));
-      const guard = handler.initializer.body.statements.find((node) => ts.isIfStatement(node) &&
-        node.expression.getText(ast).replace(/\s/g, "") === "String(selectedFlight.package_id)!==args.payload.package_id");
-      assert.ok(guard, `Cannot find ${operation}'s real flight association guard; review coverage`);
-      return source.slice(0, guard.getStart(ast)) + `/* verification mutant: removed ${operation} flight guard */` + source.slice(guard.end);
-    }
-  }
-  throw new Error(`Cannot find the actual ${operation} mutation`);
-}
-
 function removeAuthGuard(source, operation) {
   const start = source.indexOf(`export const ${operation} = mutation(`);
   assert.ok(start >= 0);
@@ -262,6 +233,9 @@ const evidenceInputs = [
   "convex/quotations.ts",
   "convex/quotationRevisionSaves.ts",
   "convex/lib/quotationRefreshToken.ts",
+  "convex/lib/quotationAvailability.ts",
+  "src/domain/package-availability.ts",
+  "src/domain/submission-validation.ts",
   "src/domain/quotation-selection-context.ts",
   "scripts/check-quotation-integrity.mjs",
   "scripts/helpers/load-typescript.mjs",
@@ -281,7 +255,7 @@ const report = {
 if (args.includes("--self-test")) {
   report.mutationTests = [];
   for (const operation of ["create", "update"]) {
-    const mutant = await check(removeFlightGuard(source, operation));
+    const mutant = await check(source, operation);
     const detected = mutant.properties.flight_matches_package.failures > report.baseline.properties.flight_matches_package.failures;
     report.mutationTests.push({ operation, detected, result: mutant });
     assert.ok(detected, `Checker missed the broken ${operation} flight association guard`);

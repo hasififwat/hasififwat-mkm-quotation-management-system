@@ -4,7 +4,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 
-export function typescriptLoader(repo, overrides = new Map()) {
+export function typescriptLoader(repo, overrides = new Map(), globals = {}) {
   const localRequire = createRequire(path.join(repo, "package.json"));
   const ts = localRequire("typescript");
   const cache = new Map();
@@ -16,7 +16,7 @@ export function typescriptLoader(repo, overrides = new Map()) {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
     });
     vm.runInNewContext(compiled.outputText, {
-      exports, structuredClone, crypto, TextEncoder, btoa,
+      exports, structuredClone, crypto, TextEncoder, btoa, ...globals,
       require(id) {
         if (id === "@convex-dev/auth/server") return authServer;
         if (id.startsWith(".")) {

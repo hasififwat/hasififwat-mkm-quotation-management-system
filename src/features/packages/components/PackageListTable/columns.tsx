@@ -3,12 +3,15 @@
 import type { ColumnDef } from "@tanstack/react-table";
 import type { api } from "convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
+import type { PackageAvailability } from "~/domain/package-availability";
 
 export type PackageWithRooms = FunctionReturnType<
 	typeof api.packages.listWithRooms
 >[number];
 
-export const columns: ColumnDef<PackageWithRooms>[] = [
+export type PackageListRow = PackageWithRooms & { availability: PackageAvailability };
+
+export const columns: ColumnDef<PackageListRow>[] = [
 	{ accessorKey: "season" },
 	{ accessorKey: "name", header: "Package Name", enableSorting: true },
 	{ id: "departures", header: "Departures", enableSorting: false },
