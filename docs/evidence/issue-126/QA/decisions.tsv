@@ -1,0 +1,6 @@
+ts	phase	decision	why	evidence	result
+2026-12-13T10:50:00+08:00	Build	Build the checkout against fixture URLs	The snapshot adds backend helpers with incompatible TypeScript	replay.md	production build passed
+2026-12-13T10:53:00+08:00	Recovery	Retry the original body as another user	A changed request field alone cannot prove the session boundary	actor.patch	409 with unchanged rows in both engines
+2026-12-13T10:55:00+08:00	Accessibility	Disable CSS transitions before sampling	Axe sampled intermediate colors during theme changes	routes.mjs	Open badge remained below 4.5:1
+2026-12-13T10:58:00+08:00	Retest	Repeat on the smaller usage fixture	The correction needs a short independent check	replay.md	15 affected combinations per engine
+2026-12-13T11:19:33+08:00	Production retest	Check the merged correction in both browsers	Verify all four original findings on the release code	6a566724016dbc0993e56162c1dfa29c73ae0a3d	Empty route findings and 54 additional scans per engine with no violations
