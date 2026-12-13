@@ -11,7 +11,7 @@ export type PackageWithRooms = FunctionReturnType<
 export const columns: ColumnDef<PackageWithRooms>[] = [
 	{ accessorKey: "season" },
 	{ accessorKey: "name", header: "Package Name", enableSorting: true },
-	{ id: "rate", header: "From / pax", enableSorting: false },
+	{ id: "departures", header: "Departures", enableSorting: false },
 	{ accessorKey: "status", header: "Status", enableSorting: false },
 	{ id: "sections", header: "Sections", enableSorting: false },
 	{ id: "source", accessorKey: "source", header: "Source", enableSorting: false },

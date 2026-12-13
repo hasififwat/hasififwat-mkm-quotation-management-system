@@ -12,13 +12,14 @@ import {
 import { api } from "convex/_generated/api";
 import { useMutation } from "convex/react";
 import {
-	Archive, ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown,
-	Copy, MoreHorizontal, PencilIcon, Minus,
+	Archive, ArrowDown, ArrowUp, ArrowUpDown, ChevronDown,
+	Copy, MoreHorizontal, PencilIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { TableSkeletonRows } from "@/components/loading/TableSkeletonRows";
+import { badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
 	DropdownMenu,
@@ -29,7 +30,6 @@ import {
 import { ListStatus } from "@/components/ui/list-controls";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { formatCurrency } from "~/features/quotation/utils";
 import { cn } from "~/lib/utils";
 import { columns, type PackageWithRooms } from "./columns";
 
@@ -48,19 +48,22 @@ function Sections({ pkg }: { pkg: PackageWithRooms }) {
 	] as const;
 
 	return (
-		<div className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-			{sections.map(([label, filled]) => (
-				<Tooltip key={label}>
-					<TooltipTrigger
-						aria-label={filled ? `${label} completed` : `${label} is missing`}
-						className="inline-flex items-center gap-1 text-left"
-					>
-						{filled ? <Check className="size-3.5 text-primary" /> : <Minus className="size-3.5 text-muted-foreground" />}
-						{label}
-					</TooltipTrigger>
-					<TooltipContent>{filled ? `${label} completed` : `${label} is missing`}</TooltipContent>
-				</Tooltip>
-			))}
+		<div className="flex flex-wrap gap-1">
+			{sections.map(([label, filled]) => {
+				const description = filled ? `${label} completed` : `${label} is missing`;
+				return (
+					<Tooltip key={label}>
+						<TooltipTrigger
+							aria-label={description}
+							className={cn(badgeVariants({ variant: "outline" }), "h-5 text-[10px] leading-none")}
+						>
+							<span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", filled ? "bg-emerald-500" : "bg-red-500")} />
+							{label}
+						</TooltipTrigger>
+						<TooltipContent>{description}</TooltipContent>
+					</Tooltip>
+				);
+			})}
 		</div>
 	);
 }
@@ -109,7 +112,7 @@ function PackageStatus({ pkg }: { pkg: PackageWithRooms }) {
 const caption = "mb-1 block text-xs font-medium text-muted-foreground @4xl:hidden";
 const field = "min-w-0 p-0 whitespace-normal wrap-anywhere @4xl:p-2";
 const widths: Record<string, string> = {
-	rate: "w-32", status: "w-36", sections: "w-48", source: "w-20", created_at: "w-28", action: "w-16",
+	departures: "w-32", status: "w-36", sections: "w-48", source: "w-20", created_at: "w-28", action: "w-16",
 };
 
 interface DataTableProps {
@@ -238,7 +241,6 @@ export function DataTable({ data, handlePreview, isLoading }: DataTableProps) {
 							);
 						}
 
-						const prices = pkg.rooms.filter(room => room.enabled).map(room => room.price);
 						const source = pkg.source ?? "manual";
 						const editUrl = `/packages/edit/${pkg._id}`;
 						return (
@@ -255,9 +257,7 @@ export function DataTable({ data, handlePreview, isLoading }: DataTableProps) {
 									</div>
 								</TableHead>
 								<TableCell className={field}>
-									<span aria-hidden="true" className={caption}>From / pax</span>
-									{prices.length ? <strong>{formatCurrency(Math.min(...prices))}</strong> : "No enabled rooms"}
-									<div className="text-xs text-muted-foreground">{pkg.flights.length} departure{pkg.flights.length !== 1 ? "s" : ""}</div>
+									{pkg.flights.length} departure{pkg.flights.length !== 1 ? "s" : ""}
 								</TableCell>
 								<TableCell className={field}>
 									<span aria-hidden="true" className={caption}>Status</span>
