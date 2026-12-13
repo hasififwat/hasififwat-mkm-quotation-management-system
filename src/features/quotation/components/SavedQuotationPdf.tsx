@@ -79,7 +79,7 @@ export function SavedQuotationPdf({
                 </a>
               </Button>
               <Button variant="outline" size="sm" asChild>
-                <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${title} in new tab`}>
+                <a href={url} target="_blank" rel="noopener noreferrer" aria-label={`Open in New Tab (${title})`}>
                   <ExternalLink aria-hidden="true" />
                   <span className="hidden sm:inline">Open in New Tab</span>
                   <span className="sm:hidden">Open</span>

@@ -68,7 +68,6 @@ function FileField({
         type="button"
         ref={action}
         aria-disabled={reading}
-        aria-label={selected ? "Remove " + label : label}
         className="flex w-full items-center gap-3 rounded-lg border border-input p-4 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         onClick={() => {
           if (selected) clear();
@@ -82,7 +81,10 @@ function FileField({
       >
         <FileSpreadsheet className="size-5 shrink-0 text-primary" />
         <span className="min-w-0 flex-1">
-          <span className="block font-medium">{label}</span>
+          <span className="block font-medium">
+            {selected && <span className="sr-only">Remove </span>}
+            {label}
+          </span>
           <span className="text-muted-foreground">
             {selected ? file.name : reading ? "Reading file…" : "Choose a file or drop it here"}
           </span>
