@@ -28,7 +28,8 @@ import {
 	CardFooter,
 	CardHeader,
 } from "~/components/ui/card";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { LoginForm } from "~/features/authentication/components/LoginForm";
+import { Dialog, DialogTrigger, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Checkbox } from "~/components/ui/checkbox";
 import {
 	Field,
@@ -564,6 +565,13 @@ export default function QuotationBuilder({
 }) {
 	const router = useRouter();
 	const [revisionSession, setRevisionSession] = useState<RevisionSaveSession>({kind: "editing"});
+	const revisionAlert = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (revisionSession.kind === "uncertain" || revisionSession.kind === "rejected") {
+			const frame = requestAnimationFrame(() => revisionAlert.current?.focus());
+			return () => cancelAnimationFrame(frame);
+		}
+	}, [revisionSession]);
 	const revisionFlight = useRef(false);
 	const [selectionMode, setSelectionMode] = useState<"retain" | "replace">(revisionSource ? "retain" : "replace");
 	const [packageChange, setPackageChange] = useState<
@@ -750,6 +758,7 @@ export default function QuotationBuilder({
 		try {
 			const latestPackages = await convex.query(api.packages.listWithRooms, {});
 			const latest = latestPackages.find((pkg) => String(pkg._id) === methods.getValues("package_id"));
+			setSaveError(null);
 			if (revisionEnabled) {
 				setPackageChange({ kind: "review", catalog: latestPackages, id: latest?._id ?? "" });
 				return;
@@ -770,12 +779,24 @@ export default function QuotationBuilder({
 				if (flightRemoved) setValue("flight_id", "");
 				setReviewNotice(`Review the latest itinerary and room prices below. Your entered prices and other draft details are retained.${removedRooms.length > 0 ? ` Unavailable rooms removed: ${removedRooms.join(", ")}. Select replacements before saving.` : ""}${flightRemoved ? " The selected flight is no longer available and has been cleared. Choose another flight." : ""}`);
 			}
-			setSaveError(null);
 		} catch {
 			setSaveError({ message: "Could not load the latest package. Your draft is retained. Try reviewing again.", conflict: "selection" });
 		} finally {
 			setIsReviewing(false);
 		}
+	};
+
+	const resumeAfterSignIn = () => {
+		setRevisionSession(session => {
+			if (session.kind === "rejected" && session.reauthenticate) return { kind: "editing" };
+			if (session.kind !== "uncertain" || !session.reauthenticate) return session;
+			return {
+				kind: "uncertain",
+				attempt: session.attempt,
+				message: "Signed in. Retry this save to check the original result.",
+			};
+		});
+		if (revisionSession.kind === "rejected") stepHeading.current?.focus();
 	};
 
 	const commitRevision = async (attempt: RevisionAttempt, recovering = false) => {
@@ -816,6 +837,9 @@ export default function QuotationBuilder({
 			}
 			setPackageOptions(packageChange.catalog);
 			setSelectionMode("replace");
+			if (revisionSession.kind === "rejected" && revisionSession.conflict === "selection") {
+				setRevisionSession({ kind: "editing" });
+			}
 			setCurrentStep("package");
 			setReviewNotice("Reviewed catalog selected for this draft. Check the flight, room quantities and entered prices. Save creates a new draft revision; earlier revisions stay unchanged.");
 		}
@@ -901,17 +925,28 @@ export default function QuotationBuilder({
 						}}>Use this destination</Button>}
 				</> : <p role="status">{inquiry === null ? "Inquiry saves are temporarily unavailable." : "Checking the Inquiry destination…"}</p>}
 			</section>}
-			{revisionSession.kind === "uncertain" || revisionSession.kind === "rejected" ? <div role="alert" className="space-y-3 rounded-lg border border-destructive p-4 text-sm"><p>{revisionSession.message}</p>
+			{revisionSession.kind === "uncertain" || revisionSession.kind === "rejected" ? <div ref={revisionAlert} tabIndex={-1} role="alert" className="space-y-3 rounded-lg border border-destructive p-4 text-sm"><p>{revisionSession.message}</p>
 				{revisionSession.kind === "uncertain" && <Button type="button" onClick={() => { if (revisionSession.kind === "uncertain") void commitRevision(revisionSession.attempt, true); }}>Retry this save</Button>}
 				{revisionSession.kind === "rejected" && revisionSession.conflict === "selection" && <Button type="button" variant="outline" onClick={reviewLatestPackage}>Review latest package</Button>}
 				{revisionSession.kind === "rejected" && revisionSession.conflict === "stale" && qid && <Link className="block underline" target="_blank" rel="noopener noreferrer" href={staleCurrentId ? `/quotations/review/${staleCurrentId}` : `/quotations/${qid}/history`}>View current revision in a new tab</Link>}
-				<Link className="block underline" target="_blank" rel="noopener noreferrer" href="/">Open sign-in in a new tab</Link>
+				{revisionSession.reauthenticate && (
+					<Dialog>
+						<DialogTrigger render={<Button type="button" variant="outline" />}>Sign in again</DialogTrigger>
+						<DialogContent className="max-h-[85dvh] overflow-y-auto">
+							<DialogHeader>
+								<DialogTitle>Sign in again</DialogTitle>
+								<DialogDescription>Use the original editor’s account. Signing in keeps this draft open and does not submit it.</DialogDescription>
+							</DialogHeader>
+							<LoginForm onSignedIn={resumeAfterSignIn} />
+						</DialogContent>
+					</Dialog>
+				)}
 			</div> : null}
 			<Dialog open={packageChange !== null} onOpenChange={open => { if (!open) setPackageChange(null); }}>
 				<DialogContent
 					className="max-h-[85dvh] overflow-y-auto wrap-anywhere sm:max-w-lg"
 					showCloseButton={false}
-					finalFocus={() => reviewTrigger.current?.isConnected ? reviewTrigger.current : packageTrigger.current ?? true}
+					finalFocus={() => reviewTrigger.current?.isConnected ? reviewTrigger.current : packageTrigger.current ?? stepHeading.current ?? true}
 				>
 					<DialogHeader>
 						<DialogTitle>

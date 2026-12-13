@@ -1,0 +1,8 @@
+export const shift = internalMutation({args:{},handler:async ctx=>{
+  const quotes = await ctx.db.query("quotations").collect();
+  const quote = quotes.at(-1);
+  if (!quote?.flight_id) throw Error("Missing fixture flight");
+  const flight = await ctx.db.get("package_flights", quote.flight_id as import("./_generated/dataModel").Id<"package_flights">);
+  if (!flight) throw Error("Missing flight");
+  await ctx.db.patch(flight._id, {departure_date: quotes.length === 1 ? "2027-01-06" : "2027-01-03"});
+}});

@@ -8,7 +8,7 @@ import { Button } from "~/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 
-export function LoginForm() {
+export function LoginForm({ onSignedIn }: { onSignedIn?: () => void }) {
 	const { signIn } = useAuthActions();
 	const { isAuthenticated } = useConvexAuth();
 	const { push: navigate } = useRouter();
@@ -16,10 +16,10 @@ export function LoginForm() {
 	const [isSubmitting, setIsSubmitting] = useState(false);
 
 	useEffect(() => {
-		if (isAuthenticated) {
+		if (isAuthenticated && !onSignedIn) {
 			navigate("/packages");
 		}
-	}, [isAuthenticated, navigate]);
+	}, [isAuthenticated, navigate, onSignedIn]);
 
 	const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
 		e.preventDefault();
@@ -31,8 +31,9 @@ export function LoginForm() {
 		const password = formData.get("password") as string;
 
 		try {
-			await signIn("password", { email, password, flow: "signIn" });
-			// navigation happens via useEffect once isAuthenticated becomes true
+			const result = await signIn("password", { email, password, flow: "signIn" });
+			if (result.signingIn) onSignedIn?.();
+			else setIsSubmitting(false);
 		} catch {
 			setError("Invalid email or password.");
 			setIsSubmitting(false);
@@ -41,10 +42,14 @@ export function LoginForm() {
 
 	return (
 		<>
-			<h1 className="text-xl font-bold tracking-tight md:text-2xl">
-				Login to your account
-			</h1>
-			<p className="mt-2 text-sm text-muted-foreground">Use your MKM agent account.</p>
+			{!onSignedIn && (
+				<>
+					<h1 className="text-xl font-bold tracking-tight md:text-2xl">
+						Login to your account
+					</h1>
+					<p className="mt-2 text-sm text-muted-foreground">Use your MKM agent account.</p>
+				</>
+			)}
 			<form method="post" className="mt-6" onSubmit={handleSubmit} aria-busy={isSubmitting}>
 				<FieldGroup className="gap-5">
 					<Field className="gap-2">

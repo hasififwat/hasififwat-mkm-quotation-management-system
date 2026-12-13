@@ -11,8 +11,8 @@ export type RevisionAttempt = Readonly<{ body: string; operation: "create" | "ap
 export type RevisionSaveSession =
   | { kind: "editing" }
   | { kind: "pending"; attempt: RevisionAttempt }
-  | { kind: "uncertain"; attempt: RevisionAttempt; message: string }
-  | { kind: "rejected"; message: string; conflict?: "stale" | "selection" | "inquiry" }
+  | { kind: "uncertain"; reauthenticate?: true; attempt: RevisionAttempt; message: string }
+  | { kind: "rejected"; reauthenticate?: true; message: string; conflict?: "stale" | "selection" | "inquiry" }
   | { kind: "saved"; id: string; reference: string };
 
 export function beginRevisionAttempt(
@@ -65,7 +65,7 @@ export function finishRevisionAttempt(
 ): RevisionSaveSession {
   if (result.kind === "uncertain") return {...result, attempt};
   if (recovering && result.kind === "rejected" && result.reauthenticate) {
-    return {kind: "uncertain", attempt, message: "Sign in as the original editor in another tab, then retry this same save. Your entries and original request are kept. Its previous result is still unconfirmed."};
+    return {kind: "uncertain", reauthenticate: true, attempt, message: "Sign in as the original editor, then retry this same save. Your entries and original request are kept. Its previous result is still unconfirmed."};
   }
   return result;
 }
