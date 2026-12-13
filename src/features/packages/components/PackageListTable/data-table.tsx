@@ -55,7 +55,7 @@ function Sections({ pkg }: { pkg: PackageWithRooms }) {
 					<Tooltip key={label}>
 						<TooltipTrigger
 							aria-label={description}
-							className={cn(badgeVariants({ variant: "outline" }), "h-5 text-[10px] leading-none")}
+							className={badgeVariants({ variant: "chip" })}
 						>
 							<span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", filled ? "bg-emerald-500" : "bg-red-500")} />
 							{label}

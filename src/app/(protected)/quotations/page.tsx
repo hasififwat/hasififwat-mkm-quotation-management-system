@@ -20,7 +20,6 @@ import QuotationListing from "~/features/quotation/QuotationListing";
 import { useListingSearch } from "~/hooks/useListingSearch";
 
 const statuses = ["active", "closed", "draft", "sent", "accepted", "rejected", "revised", "superseded"];
-const filterStyle = "h-9 min-w-0 max-w-full rounded-md border border-input bg-surface px-2 text-sm focus-visible:ring-2 focus-visible:ring-ring";
 
 export default function QuotationsPage() {
 	const { isAuthenticated } = useConvexAuth();
@@ -46,8 +45,14 @@ export default function QuotationsPage() {
 	}), [cursor, safeSort, safeDir, searchTerm, packageId, status, visibility]);
 	const response: FunctionReturnType<typeof api.quotations.listPaginated> | Error | undefined = useQueries(isAuthenticated ? queries : {}).list;
 	const result = response instanceof Error ? undefined : response;
-	const searchProps = useListingSearch("/quotations");
 	const isLoading = response === undefined;
+	const packageChoices = result?.packageChoices.map(pkg => ({
+		id: String(pkg.id), label: `${pkg.name} (${pkg.year})`, checked: pkg.id === packageId,
+	})) ?? [];
+	if (packageId && !packageChoices.some(choice => choice.checked)) {
+		packageChoices.unshift({ id: packageId, label: isLoading ? "Loading package…" : "Unavailable package", checked: true });
+	}
+	const searchProps = useListingSearch("/quotations");
 	const sorting: SortingState = [{ id: safeSort, desc: safeDir === "desc" }];
 	const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
 	const allColumnIds = Object.keys(COLUMN_LABELS);
@@ -79,7 +84,7 @@ export default function QuotationsPage() {
 						Travel Quotations
 					</h2>
 					<p className="text-muted-foreground text-xs md:text-sm">
-						Current quotation families and saved history.
+						View current quotations, archived quotations and saved revisions.
 					</p>
 				</div>
 				<Button asChild className="w-full md:w-auto gap-2">
@@ -91,8 +96,8 @@ export default function QuotationsPage() {
 
 			<nav aria-label="Quotation views" className="flex flex-wrap gap-1 text-sm">
 				{[
-					["current", "Current families"],
-					["archived", "Archived families"],
+					["current", "Current"],
+					["archived", "Archived"],
 					["history", "History"],
 				].map(([view, label]) => (
 					<Link key={view} href={buildUrl({ visibility: view === "current" ? null : view })}
@@ -115,18 +120,24 @@ export default function QuotationsPage() {
 						isLoading: isLoading && !!searchTerm,
 					}}
 				>
-					<select aria-label="Status" className={filterStyle} value={status}
-						onChange={event => changeFilter("status", event.target.value)}>
-						<option value="">All statuses</option>
-						{statuses.map(value => <option key={value} value={value}>{value[0].toUpperCase() + value.slice(1)}</option>)}
-					</select>
-					<select aria-label="Package" className={`${filterStyle} w-44`} value={packageId}
-						onChange={event => changeFilter("package_id", event.target.value)}>
-						<option value="">All packages</option>
-						{packageId && !result?.packageChoices.some(pkg => pkg.id === packageId) &&
-							<option value={packageId}>{isLoading ? "Loading package…" : "Unavailable package"}</option>}
-						{result?.packageChoices.map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.name} ({pkg.year})</option>)}
-					</select>
+					<ListChoices
+						compact
+						single
+						label="Status"
+						searchLabel="Find status"
+						choices={statuses.map(id => ({ id, label: id[0].toUpperCase() + id.slice(1), checked: id === status }))}
+						onToggle={id => changeFilter("status", id === status ? "" : id)}
+						actions={status ? [{ label: "Clear filter", onClick: () => changeFilter("status", "") }] : []}
+					/>
+					<ListChoices
+						compact
+						single
+						label="Package"
+						searchLabel="Find package"
+						choices={packageChoices}
+						onToggle={id => changeFilter("package_id", id === packageId ? "" : id)}
+						actions={packageId ? [{ label: "Clear filter", onClick: () => changeFilter("package_id", "") }] : []}
+					/>
 					<ListChoices
 						compact
 						label="Fields"
