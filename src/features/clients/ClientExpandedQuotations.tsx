@@ -52,7 +52,7 @@ const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive" | "
 export type Tone = "open" | "accepted" | "closed";
 
 const toneClass: Record<Tone, string> = {
-	open: "border-emerald-600/25 bg-emerald-500/10 text-emerald-700 dark:border-emerald-400/25 dark:text-emerald-300",
+	open: "border-emerald-600/25 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/25 dark:text-emerald-300",
 	accepted: "border-primary/30 bg-primary/10 text-primary",
 	closed: "border-border bg-muted text-muted-foreground",
 };

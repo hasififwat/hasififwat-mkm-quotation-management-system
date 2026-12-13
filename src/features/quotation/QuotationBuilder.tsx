@@ -1171,13 +1171,16 @@ export default function QuotationBuilder({
 							key={step.id}
 							type="button"
 							aria-current={step.id === currentStep ? "step" : undefined}
-							aria-label={`${index + 1}. ${step.id === "extras" ? `${step.short} (${step.label})` : step.label}`}
+							aria-label={step.id === "extras" ? undefined : `${index + 1}. ${step.label}`}
 							disabled={revisionLocked || isSubmitting}
 							onClick={() => handleStepClick(step.id)}
 							className="flex min-h-11 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg px-1 text-xs font-medium text-muted-foreground hover:bg-surface-hover aria-[current=step]:font-semibold aria-[current=step]:bg-accent aria-[current=step]:text-accent-foreground sm:flex-row sm:gap-2 sm:text-sm"
 						>
-							<span className="tabular-nums">{index + 1}</span>
-							<span className="lg:hidden">{step.short}</span>
+							<span className="tabular-nums">{`${index + 1}.`}</span>
+							<span className="lg:hidden">
+								{step.short}
+								{step.id === "extras" && <span className="sr-only"> ({step.label})</span>}
+							</span>
 							<span className="hidden lg:inline">{step.label}</span>
 						</button>
 					))}
