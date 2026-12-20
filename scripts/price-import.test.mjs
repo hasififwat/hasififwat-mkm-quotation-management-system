@@ -68,6 +68,9 @@ for (const [reason, options] of Object.entries({
   'stale current price': { approvals: [{ ...approval, old_price: 42 }] },
   'unapproved second value': { approvals: [approval, { ...approval, room_type: 'Triple', new_price: 301 }] },
   'duplicate approval': { approvals: [approval, approval] },
+  'invalid later price': { csv: source + ',,Another,East,,1.234', approvals: [approval] },
+  'disabled room': { rooms: [{ room_type: 'Quad', enabled: false, price: 50 }], approvals: [approval] },
+  'duplicate room': { rooms: [false, true].map(enabled => ({ room_type: 'Quad', enabled, price: 50 })), approvals: [approval] },
   'missing room': { rooms: [], approvals: [approval] },
 })) {
   test(reason + ' causes zero writes', t => {
@@ -81,6 +84,9 @@ test('only the approved room is written, with no deployment', t => {
   const dry = run(t);
   assert.deepEqual(dry.writes, []);
   assert.deepEqual(JSON.parse(dry.stdout)[0], approval);
+  const preview = run(t, { approvals: [approval] });
+  assert.equal(preview.status, 0);
+  assert.deepEqual(preview.writes, []);
   const result = run(t, { args: ['--apply'], approvals: [approval] });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(result.writes, [['convex', 'run', 'packages:patchRoomPrices',
