@@ -9,23 +9,17 @@
  *   node scripts/compare-prices.js "/path/to/MASTER PRICE LIST.csv"
  *
  * Outputs:
- *   docs/price-diff.md    Human-readable price diff report
- *   docs/price-diff.csv   Machine-readable diff
+ *   docs/sync-1448h/price-diff.md    Human-readable price diff report
+ *   docs/sync-1448h/price-diff.csv   Machine-readable diff
  */
 
 import fs from 'fs';
 import path from 'path';
-import { execSync } from 'child_process';
+import { runStaffConvex } from './helpers/staff-convex.mjs';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT      = path.resolve(__dirname, '..');
-
-const PRICE_LIST_CSV = process.argv[2];
-if (!PRICE_LIST_CSV) {
-  console.error('Usage: node scripts/compare-prices.js "/path/to/price-list.csv"');
-  process.exit(1);
-}
 
 // ---------------------------------------------------------------------------
 // Season detection (same as extract-price-list.js)
@@ -93,13 +87,18 @@ function parseCsvRow(line) {
     if (ch === ',' && !inQuote) { fields.push(field.trim()); field = ''; continue; }
     field += ch;
   }
+  if (inQuote) throw new Error('Unclosed CSV quote');
   fields.push(field.trim());
   return fields;
 }
 
-function parsePrice(s) {
+function parsePrice(s, line) {
   if (!s || s === '-' || s.toUpperCase() === 'TBA') return null;
-  return parseFloat(s.replace(/,/g, '')) || null;
+  const price = Number(s.replace(/,/g, ''));
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(s) || price > Number.MAX_SAFE_INTEGER / 100 || price <= 0) {
+    throw new Error(`Invalid price on CSV line ${line}`);
+  }
+  return price;
 }
 
 function parsePriceList(csvPath) {
@@ -112,21 +111,25 @@ function parsePriceList(csvPath) {
   let currentSeason = null;
   let lastPackage   = '';
 
-  for (const row of rows) {
+  for (const [index, row] of rows.entries()) {
     const col1 = (row[1] || '').trim();
     const col2 = (row[2] || '').trim();
     const col3 = (row[3] || '').trim();
 
     // Season header
-    if ((col1 === 'FINAL' || col1 === 'WILL BE UPDATE') && col2.length > 0) {
+    if (col1 === 'FINAL' || col1 === 'WILL BE UPDATE') {
       const code = getSeasonCode(col2);
-      if (code) currentSeason = code;
+      if (!code) throw new Error(`Unknown season on line ${index + 1}`);
+      currentSeason = code;
       lastPackage = '';
       continue;
     }
 
     if (!currentSeason) continue;
-    if (['UMRAH PACKAGE', 'LEISURE PACKAGE', 'UMRAH PACKAGE (CUSTOM)', 'PACKAGE'].includes(col2)) continue;
+    if (['UMRAH PACKAGE', 'LEISURE PACKAGE', 'UMRAH PACKAGE (CUSTOM)', 'PACKAGE'].includes(col2)) {
+      lastPackage = '';
+      continue;
+    }
     if (col3 === 'SEGMENT' || ['QDP', 'DBL', 'PRICE PER PAX (RM)'].includes(row[5])) continue;
     if (!col2 && !col3) continue;
 
@@ -137,297 +140,92 @@ function parsePriceList(csvPath) {
     const canon = canonicalName(pkg, col3);
     if (!canon) continue;
 
-    const qdp = parsePrice(row[5]);
-    const tpl = parsePrice(row[6]);
-    const dbl = parsePrice(row[7]);
-    const qnt = parsePrice(row[8]);
-    const sgl = parsePrice(row[9]);
-
-    // Skip rows with no prices at all
-    if (!qdp && !tpl && !dbl && !qnt && !sgl) continue;
-
-    results.push({
-      season_code:    currentSeason,
-      canonical_name: canon,
-      pl_quad:        qdp,
-      pl_triple:      tpl,
-      pl_double:      dbl,
-      pl_quint:       qnt,
-      pl_single:      sgl,
-    });
+    const prices = Object.fromEntries(
+      ['Quad', 'Triple', 'Double', 'Quint', 'Single'].map((type, i) => [type, parsePrice(row[i + 5], index + 1)])
+    );
+    if (Object.values(prices).some(price => price !== null)) {
+      results.push({ name: canon, season: currentSeason, segment: col3, line: index + 1, prices });
+    }
   }
-
+  if (!results.length) throw new Error('No price rows found');
   return results;
 }
 
-// ---------------------------------------------------------------------------
-// Fetch DB packages with rooms
-// ---------------------------------------------------------------------------
-function runConvex(fn, args = '{}') {
-  const raw = execSync(`npx convex run ${fn} '${args}'`, {
-    encoding: 'utf8', cwd: ROOT, stdio: ['pipe', 'pipe', 'pipe'],
-  });
-  return JSON.parse(raw);
-}
-
-// Room type → price list column mapping
-const DB_TO_PL = {
-  'Quad':   'pl_quad',
-  'Triple': 'pl_triple',
-  'Double': 'pl_double',
-  'Quint':  'pl_quint',
-};
-
-// ---------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------
-const DOCS = path.join(ROOT, 'docs', 'sync-1448h');
-
-console.log('📄 Parsing price list…');
-const plRows = parsePriceList(PRICE_LIST_CSV);
-// Merge rows for the same canonical_name+season (segment variants → single entry, keep highest prices)
-const plMap = new Map();
-for (const row of plRows) {
-  const key = `${row.canonical_name.trim().toUpperCase()}|${row.season_code}`;
-  const existing = plMap.get(key);
-  if (!existing) {
-    plMap.set(key, { ...row });
-  } else {
-    // Keep highest price across segment variants
-    for (const f of ['pl_quad','pl_triple','pl_double','pl_quint','pl_single']) {
-      if (row[f] !== null && (existing[f] === null || row[f] > existing[f])) {
-        existing[f] = row[f];
-      }
-    }
-  }
-}
-console.log(`   ${plMap.size} unique package×season combinations`);
-
-console.log('🗄️  Fetching DB packages with rooms…');
-const dbPackages = runConvex('packages:listWithRooms');
-console.log(`   ${dbPackages.length} packages in DB`);
-
-// Build DB room lookup: package_id → { Quad: price, Triple: price, Double: price, ... }
-function getRoomPrices(pkg) {
-  const result = {};
-  for (const room of (pkg.rooms || [])) {
-    if (room.enabled) result[room.room_type] = room.price;
-  }
-  return result;
-}
-
-// ---------------------------------------------------------------------------
-// Compare
-// ---------------------------------------------------------------------------
-const changed   = [];
-const matched   = [];
-const noDbMatch = [];
-const noPlMatch = [];
-
-// Check each price list entry against DB
-for (const [key, pl] of plMap) {
-  const dbPkg = dbPackages.find(p => {
-    const dbKey = `${p.name.trim().toUpperCase()}|${(p.season || '').trim()}`;
-    return dbKey === key;
-  });
-
-  if (!dbPkg) {
-    noDbMatch.push(pl);
-    continue;
-  }
-
-  const dbRooms = getRoomPrices(dbPkg);
-  const diffs = [];
-
-  for (const [roomType, plField] of Object.entries(DB_TO_PL)) {
-    const plPrice = pl[plField];
-    const dbPrice = dbRooms[roomType] ?? null;
-
-    if (plPrice === null && dbPrice === null) continue;
-    if (plPrice === null) continue; // not in price list, skip
-
-    if (dbPrice === null) {
-      diffs.push({ room_type: roomType, db_price: null, pl_price: plPrice, delta: null, status: 'missing_in_db' });
-    } else if (plPrice !== dbPrice) {
-      diffs.push({ room_type: roomType, db_price: dbPrice, pl_price: plPrice, delta: plPrice - dbPrice, status: 'changed' });
-    }
-  }
-
-  const entry = {
-    canonical_name: pl.canonical_name,
-    season:         pl.season_code,
-    db_id:          String(dbPkg._id),
-    db_name:        dbPkg.name,
-    db_status:      dbPkg.status,
-    pl_quad:        pl.pl_quad,
-    pl_triple:      pl.pl_triple,
-    pl_double:      pl.pl_double,
-    db_quad:        dbRooms['Quad']   ?? null,
-    db_triple:      dbRooms['Triple'] ?? null,
-    db_double:      dbRooms['Double'] ?? null,
-    diffs,
-  };
-
-  if (diffs.length > 0) changed.push(entry);
-  else matched.push(entry);
-}
-
-// DB packages with valid season but no price list entry
-for (const p of dbPackages) {
-  if (!p.season || p.season === p.year) continue;
-  const key = `${p.name.trim().toUpperCase()}|${p.season.trim()}`;
-  if (!plMap.has(key)) {
-    noPlMatch.push({ db_name: p.name, season: p.season, db_id: String(p._id) });
+export function runConvex(fn, args = {}) {
+  if (!process.env.CONVEX_RUN_IDENTITY) throw new Error('Set CONVEX_RUN_IDENTITY to an authorized staff identity.');
+  try {
+    return JSON.parse(runStaffConvex(ROOT, fn, args));
+  } catch {
+    throw new Error(`Convex call failed for ${fn}. Check staff access and compare again before retrying.`);
   }
 }
 
-console.log(`\n📊 Results:`);
-console.log(`   ✅ Prices match:       ${matched.length}`);
-console.log(`   💰 Prices changed:     ${changed.length}`);
-console.log(`   ❓ No DB package:      ${noDbMatch.length} (package not yet created)`);
-console.log(`   ⚠️  No price list entry: ${noPlMatch.length}`);
-
-// ---------------------------------------------------------------------------
-// Write docs/price-diff.md
-// ---------------------------------------------------------------------------
-function fmt(n) { return n === null ? '—' : `RM ${n.toLocaleString()}`; }
-function delta(n) {
-  if (n === null) return '';
-  return n > 0 ? `+RM ${n.toLocaleString()}` : `-RM ${Math.abs(n).toLocaleString()}`;
+function packageKey({ name, season }) {
+  return JSON.stringify([name.trim().toUpperCase(), season.trim()]);
 }
 
-function writeMd() {
-  const L = [];
-  L.push('# Package Price Diff\n');
-  L.push('Comparing **MASTER PRICE LIST MKM 1448H (2026/2027)** against live DB `package_rooms`.\n');
+export function pricePlan(csvPath) {
+  const sources = Map.groupBy(parsePriceList(csvPath), packageKey);
+  const packages = runConvex('packages:listWithRooms');
+  const targets = Map.groupBy(packages.filter(p => p.season && p.season !== p.year), packageKey);
+  const rows = [];
+  const changes = [];
 
-  L.push('## Summary\n');
-  L.push('| | Count |');
-  L.push('|---|---|');
-  L.push(`| ✅ Prices match (no change) | ${matched.length} |`);
-  L.push(`| 💰 Price changes detected | ${changed.length} |`);
-  L.push(`| ❓ Package not in DB yet | ${noDbMatch.length} |`);
-  L.push(`| ⚠️ In DB but not in price list | ${noPlMatch.length} |`);
-
-  // --- CHANGED ---
-  L.push('\n---\n');
-  L.push('## 💰 Packages with Price Changes\n');
-  if (changed.length === 0) {
-    L.push('_No price changes detected._');
-  } else {
-    for (const pkg of changed) {
-      L.push(`### ${pkg.db_name} — \`${pkg.season}\`\n`);
-      L.push(`| Room Type | Current DB Price | New Price List Price | Change |`);
-      L.push(`|---|---|---|---|`);
-
-      const allRooms = ['Quad', 'Triple', 'Double'];
-      for (const roomType of allRooms) {
-        const plField = DB_TO_PL[roomType];
-        const plPrice = pkg[`pl_${roomType.toLowerCase()}`];
-        const dbPrice = pkg[`db_${roomType.toLowerCase()}`];
-        if (plPrice === null && dbPrice === null) continue;
-
-        const diff = pkg.diffs.find(d => d.room_type === roomType);
-        if (diff) {
-          const changeStr = diff.status === 'missing_in_db'
-            ? '🆕 Not set in DB'
-            : diff.delta > 0
-              ? `📈 ${delta(diff.delta)}`
-              : `📉 ${delta(diff.delta)}`;
-          L.push(`| **${roomType}** | ${fmt(dbPrice)} | **${fmt(plPrice)}** | ${changeStr} |`);
-        } else {
-          L.push(`| ${roomType} | ${fmt(dbPrice)} | ${fmt(plPrice)} | ✅ Same |`);
+  for (const [key, group] of sources) {
+    const matches = targets.get(key) ?? [];
+    const pkg = matches.length === 1 ? matches[0] : null;
+    const conflict = group.some(row => JSON.stringify(row.prices) !== JSON.stringify(group[0].prices));
+    for (const source of conflict ? group : [group[0]]) {
+      for (const [room_type, price] of Object.entries(source.prices)) {
+        if (price === null) continue;
+        const rooms = pkg?.rooms.filter(room => room.room_type === room_type) ?? [];
+        const current = rooms.length === 1 && rooms[0].enabled ? rooms[0].price : null;
+        let status;
+        if (conflict) status = 'conflict';
+        else if (!matches.length) status = 'no_db_package';
+        else if (!pkg || rooms.length > 1) status = 'ambiguous_target';
+        else if (current === null) status = 'missing_in_db';
+        else if (current === price) status = 'matched';
+        else {
+          if (!pkg._id || !Number.isFinite(current)) throw new Error('Invalid package or room price');
+          status = 'changed';
+          changes.push({ package_id: pkg._id, name: pkg.name, season: pkg.season,
+            room_type, old_price: current, new_price: price });
         }
-      }
-      L.push('');
-    }
-  }
-
-  // --- MATCHED ---
-  L.push('\n---\n');
-  L.push('## ✅ Packages with Matching Prices\n');
-  if (matched.length === 0) {
-    L.push('_None._');
-  } else {
-    L.push('| Package | Season | Quad | Triple | Double |');
-    L.push('|---|---|---|---|---|');
-    for (const pkg of matched) {
-      L.push(`| ${pkg.db_name} | \`${pkg.season}\` | ${fmt(pkg.db_quad)} | ${fmt(pkg.db_triple)} | ${fmt(pkg.db_double)} |`);
-    }
-  }
-
-  // --- NO DB MATCH ---
-  if (noDbMatch.length > 0) {
-    L.push('\n---\n');
-    L.push('## ❓ Packages in Price List but Not in DB\n');
-    L.push('These need to be created in Convex first.\n');
-    L.push('| Canonical Name | Season | Quad | Triple | Double |');
-    L.push('|---|---|---|---|---|');
-    for (const pl of noDbMatch) {
-      L.push(`| ${pl.canonical_name} | \`${pl.season_code}\` | ${fmt(pl.pl_quad)} | ${fmt(pl.pl_triple)} | ${fmt(pl.pl_double)} |`);
-    }
-  }
-
-  // --- NO PL MATCH ---
-  if (noPlMatch.length > 0) {
-    L.push('\n---\n');
-    L.push('## ⚠️ DB Packages Not in Price List\n');
-    L.push('These DB packages have a valid season code but no matching price list entry.\n');
-    L.push('| DB Name | Season | DB ID |');
-    L.push('|---|---|---|');
-    for (const p of noPlMatch) {
-      L.push(`| ${p.db_name} | \`${p.season}\` | \`${p.db_id}\` |`);
-    }
-  }
-
-  L.push('\n---\n');
-  if (changed.length > 0) {
-    L.push('## Next Steps\n');
-    L.push(`Update the ${changed.length} packages listed above. Each package's rooms can be updated via the package edit page or via a migration script.`);
-  }
-
-  const outPath = path.join(DOCS, 'price-diff.md');
-  fs.writeFileSync(outPath, L.join('\n') + '\n', 'utf8');
-  console.log(`\n✓ docs/price-diff.md`);
-}
-
-// ---------------------------------------------------------------------------
-// Write docs/price-diff.csv
-// ---------------------------------------------------------------------------
-function writeCsv() {
-  const cols = ['status','db_name','season','room_type','db_price','pl_price','delta','db_id'];
-  const lines = [cols.join(',')];
-  const q = v => `"${(v ?? '').toString().replace(/"/g, '""')}"`;
-
-  for (const pkg of changed) {
-    for (const diff of pkg.diffs) {
-      lines.push([
-        q(diff.status), q(pkg.db_name), q(pkg.season),
-        q(diff.room_type), diff.db_price ?? '', diff.pl_price ?? '',
-        diff.delta ?? '', q(pkg.db_id),
-      ].join(','));
-    }
-  }
-  for (const pkg of matched) {
-    for (const [roomType, plField] of Object.entries(DB_TO_PL)) {
-      const price = pkg[`db_${roomType.toLowerCase()}`];
-      if (price !== null) {
-        lines.push([q('matched'), q(pkg.db_name), q(pkg.season), q(roomType), price, price, 0, q(pkg.db_id)].join(','));
+        rows.push({ status, db_name: pkg?.name ?? source.name, season: source.season, room_type,
+          db_price: current, pl_price: price, delta: current == null ? null : price - current,
+          db_id: pkg?._id, segment: source.segment, line: source.line });
       }
     }
   }
-  for (const pl of noDbMatch) {
-    lines.push([q('no_db_package'), q(pl.canonical_name), q(pl.season_code), q(''), '', '', '', q('')].join(','));
+  for (const [key, group] of targets) {
+    if (sources.has(key)) continue;
+    for (const pkg of group) {
+      rows.push({ status: 'no_pl_entry', db_name: pkg.name, season: pkg.season, db_id: pkg._id });
+    }
   }
-  for (const p of noPlMatch) {
-    lines.push([q('no_pl_entry'), q(p.db_name), q(p.season), q(''), '', '', '', q(p.db_id)].join(','));
-  }
-
-  const outPath = path.join(DOCS, 'price-diff.csv');
-  fs.writeFileSync(outPath, lines.join('\n') + '\n', 'utf8');
-  console.log('✓ docs/price-diff.csv');
+  return { rows, changes };
 }
 
-writeMd();
-writeCsv();
-console.log('\n✅ Done.');
+function compare(csvPath) {
+  if (!csvPath) throw new Error('Usage: node scripts/compare-prices.js input.csv');
+  const { rows, changes } = pricePlan(csvPath);
+  const docs = path.join(ROOT, 'docs', 'sync-1448h');
+  fs.mkdirSync(docs, { recursive: true });
+  const columns = ['status', 'db_name', 'season', 'room_type', 'db_price', 'pl_price', 'delta', 'db_id', 'segment', 'line'];
+  const csv = [columns.join(',')];
+  const md = ['# Package price comparison', '',
+    'Only changed rooms can be approved. Resolve conflicts in the source CSV and compare again.', '',
+    '| Status | Package | Season | Room | Current RM | Source RM | Change RM | ID | Segment | CSV line |',
+    '|' + '---|'.repeat(columns.length)];
+  for (const row of rows) {
+    const values = columns.map(column => String(row[column] ?? ''));
+    csv.push(values.map(value => `"${value.replaceAll('"', '""')}"`).join(','));
+    md.push('| ' + values.map(value => value.replaceAll('|', '\\|')).join(' | ') + ' |');
+  }
+  fs.writeFileSync(path.join(docs, 'price-diff.csv'), csv.join('\n') + '\n');
+  fs.writeFileSync(path.join(docs, 'price-diff.md'), md.join('\n') + '\n');
+  console.log(`${changes.length} proposed room changes. Review docs/sync-1448h/price-diff.md`);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) compare(process.argv[2]);
