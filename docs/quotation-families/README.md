@@ -31,7 +31,9 @@ Use a disposable backend for this ticket. Shared deployment, migration, and rele
 
 A blocked page commits nothing. Earlier clean batches may already be attached. The freeze remains closed while the operator resolves ambiguity. A completed quotation scan alone does not certify cutover, orphan cleanup, or PDF preservation. No endpoint in this PR enables revision saves or resumes legacy writers after backfill.
 
-Create receipt replay remains available during the freeze because it returns the prior saved result without a write. New creates, updates, refresh, resequence, delete, repair, archive, client merge, and creator migration reject after freeze. Live package data can still change. Inventory reports missing live data as observations and never uses it to rebuild saved data.
+Create receipt replay remains available during the freeze because it returns the prior saved result without a write. New creates, updates, refresh, resequence, delete, repair, archive, and client merge reject after freeze. Live package data can still change. Inventory reports missing live data as observations and never uses it to rebuild saved data.
+
+Skip creator backfill. Family migration preserves the saved `created_by` value and any existing `creator_id`. Leave missing links unset. A display name cannot establish which profile created a quotation.
 
 ## Reproduce verification
 

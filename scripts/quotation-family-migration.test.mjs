@@ -186,7 +186,6 @@ for (const [name,operation,args] of [
   ['repair',quotations.repairStaleFlightIds,{}],
   ['archive',quotations.archiveQuotation,{id:'unused'}],
   ['client merge',clients.mergeClients,{canonicalId:'client:1',duplicateIds:[]}],
-  ['creator migration',profiles.migrateQuotationCreators,{}],
 ]) test(`frozen migration blocks legacy ${name} before any writes`,async()=>{
   const s=state(); await freeze(s); s.operations.length=0;
   await assert.rejects(()=>operation._handler(s.ctx,args),/writes are frozen/);

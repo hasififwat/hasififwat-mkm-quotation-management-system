@@ -1,4 +1,3 @@
-import { assertLegacyWritesAllowed, assertMutableLegacyQuotation } from "./lib/quotationFamilyIdentity";
 import { createAccount, getAuthUserId } from "@convex-dev/auth/server";
 import { type Infer, v } from "convex/values";
 import type { DataModel, Id } from "./_generated/dataModel";
@@ -145,37 +144,6 @@ export const setProfileEmail = internalMutation({
 		if (profile.email === email) return { success: true };
 		await ctx.db.patch(args.profileId, { email, updated_at: new Date().toISOString() });
 		return { success: true };
-	},
-});
-
-export const migrateQuotationCreators = internalMutation({
-	args: {},
-	handler: async (ctx) => {
-		await assertLegacyWritesAllowed(ctx);
-		const profiles = await ctx.db.query("profiles").collect();
-		const nameToId: Record<string, Id<"profiles">> = {};
-		for (const p of profiles) {
-			nameToId[p.full_name] = p._id;
-		}
-		const norsuhaira = profiles.find((p) => p.email === "norsuhaira0248@gmail.com");
-		if (norsuhaira) nameToId["Sera"] = norsuhaira._id;
-
-		const quotations = await ctx.db.query("quotations").collect();
-		quotations.forEach(assertMutableLegacyQuotation);
-		let linked = 0;
-		let skipped = 0;
-
-		for (const q of quotations) {
-			const profileId = nameToId[q.created_by];
-			if (profileId) {
-				await ctx.db.patch(q._id, { creator_id: profileId });
-				linked++;
-			} else {
-				skipped++;
-			}
-		}
-
-		return { linked, skipped, total: quotations.length };
 	},
 });
 

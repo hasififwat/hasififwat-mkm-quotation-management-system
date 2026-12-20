@@ -36,9 +36,9 @@ Ticket #60 must resolve aliases when building family navigation and client aggre
 
 ## Writer inventory
 
-The permanent `family-v1` migration record rejects legacy create, update, ID-only refresh, resequence, delete, flight repair, archive, and creator migration. Existing create receipts still replay before the gate. Revision save is the only supported append boundary. The release record remains disabled by default and has no writer endpoint.
+The permanent `family-v1` migration record rejects legacy create, update, ID-only refresh, resequence, delete, flight repair, and archive. Existing create receipts still replay before the gate. Revision save is the only supported append boundary. The release record remains disabled by default and has no writer endpoint.
 
-Update, refresh, resequence, delete, flight repair, archive, creator migration, and pre-migration client reassignment also reject a revision with a family, frozen document, or document version. That guard protects immutable rows even if a migration record is accidentally absent. Creator migration authenticates before database access. Profile edits do not supply historical preparer identity. Package reference and deletion guards remain unchanged.
+Update, refresh, resequence, delete, flight repair, archive, and pre-migration client reassignment also reject a revision with a family, frozen document, or document version. That guard protects immutable rows even if a migration record is accidentally absent. Profile edits do not supply historical preparer identity. Package reference and deletion guards remain unchanged.
 
 `quotationFamilyMigration` is internal migration tooling. Its explicit freeze, inventory, and batch boundary remain the only allowed identity migration. It never invents prior revisions. There is no supported repair or cleanup endpoint that changes migrated revision business content.
 

@@ -6,7 +6,6 @@ import {load,state,create,form,reviewedQuote,quotations} from './helpers/submiss
 const revisions=load(path.resolve('convex/quotationRevisionSaves.ts'));
 const migration=load(path.resolve('convex/quotationFamilyMigration.ts'));
 const clients=load(path.resolve('convex/clients.ts'));
-const profiles=load(path.resolve('convex/profiles.ts'));
 const families=load(path.resolve('convex/quotationFamilies.ts'));
 const {canonicalClientId}=load(path.resolve('convex/lib/clientCanonical.ts'));
 const {savedByLabel}=load(path.resolve('src/features/quotation/revision-display.ts'));
@@ -122,7 +121,7 @@ for(const missingGate of [false,true])test(`alternate writers reject immutable r
     [quotations.update,{payload:{id:zero.id,pic_name:'Fixture',branch:'Fixture',client_id:'client:1',package_id:s.tables.packages[0]._id,flight_id:s.tables.package_flights[0]._id,selected_rooms:[{room_type:'Quad',price:1,pax:1}]}}],
     [quotations.refreshSnapshot,{quotation_id:zero.id}],[quotations.resequenceByCreatedAt,{}],
     [quotations.deleteById,{quotationId:zero.id}],[quotations.repairStaleFlightIds,{}],
-    [quotations.archiveQuotation,{id:zero.id}],[profiles.migrateQuotationCreators,{}],
+    [quotations.archiveQuotation,{id:zero.id}],
   ]){
     const before=plain(s.tables);s.operations.length=0;
     await assert.rejects(()=>operation._handler(s.ctx,args),/frozen|Immutable/);
