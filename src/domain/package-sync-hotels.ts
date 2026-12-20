@@ -17,6 +17,14 @@ export function normalizedMealsKey(meals: readonly string[]): string {
   return meals.map(meal => meal.trim().toUpperCase()).filter(Boolean).sort().join("+");
 }
 
+export function csvMealsKey(meals: readonly string[]): string {
+  const sorted = normalizedMealsKey(meals);
+  if (sorted === "BREAKFAST+DINNER+LUNCH") return "FB";
+  if (sorted === "BREAKFAST+DINNER") return "HB";
+  if (sorted === "BREAKFAST") return "BB";
+  return sorted;
+}
+
 export function hotelsEqual(left: readonly PackageHotelState[], right: readonly PackageHotelState[]): boolean {
   if (left.length !== right.length) return false;
   const keys = (hotels: readonly PackageHotelState[]) => hotels.map(hotel => JSON.stringify([
@@ -53,7 +61,7 @@ export function mergeCsvHotels(current: readonly PackageHotelState[], incoming: 
     const next = incomingByType.get(type);
     if (!next) return saved;
     const nameChanged = saved.name.trim() !== next.name.trim();
-    const mealsChanged = normalizedMealsKey(saved.meals) !== normalizedMealsKey(next.meals);
+    const mealsChanged = csvMealsKey(saved.meals) !== csvMealsKey(next.meals);
     if (!nameChanged && !mealsChanged) return saved;
     if ((savedCounts.get(type) ?? 0) > 1) throw new Error(`Ambiguous duplicate saved hotel type: ${type}`);
     return {

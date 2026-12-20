@@ -172,6 +172,20 @@ test('reviewed hotel mapping edits preserve metadata and untouched hotel rows', 
   const {_id, ...taifFields} = taif;
   equal(taifFields, {hotel_type: 'TAIF', name: 'Taif Stay', enabled: true, placeholder: '', meals: []});
 });
+for (const shorthand of ['BB', 'HB', 'FB']) {
+  test(`reviewed hotel rename keeps saved ${shorthand} meal rows intact`, async () => {
+    const f = await fixture('Quad', [{...preservedHotels[0], meals: [shorthand]}]);
+    const before = structuredClone(f.s.tables.package_meals);
+    const {saved, rows} = await plan(f, {qdp: '1200'});
+    const mapping = {...rows[0], makkah_hotel: 'Swissotel Makkah'};
+    const text = `${Object.keys(mapping).join(',')}\n${Object.values(mapping).join(',')}`;
+    const [spec] = parsers.buildSyncPlan(parsers.parsePackageMappingCsv(text), [], saved).packagesToUpdate;
+    equal(spec.changes, [{field: 'MAKKAH hotel', old: 'Fairmont Makkah', new: 'Swissotel Makkah'}]);
+    await apply(f, spec);
+    assert.equal((await savedHotels(f))[0].name, 'Swissotel Makkah');
+    equal(f.s.tables.package_meals, before);
+  });
+}
 test('price-only sync preserves saved shorthand meals without expanding them', async () => {
   const f = await fixture('Quad', [
     {hotel_type: 'MAKKAH', name: 'Fairmont Makkah', enabled: true, placeholder: 'Enter Makkah hotel', meals: ['BB']},
