@@ -9,7 +9,7 @@ import { quotationActorName } from "./lib/actorName";
 import { saveCommand, saveRevision } from "./quotationRevisionSaves";
 import { assertLegacyWritesAllowed, assertMutableLegacyQuotation, reserveBaseReference } from "./lib/quotationFamilyIdentity";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { requireDescriptions, requirePrices, requireFlightDates } from "../src/domain/submission-validation";
+import { flightDateErrors, requireDescriptions, requirePrices, requireFlightDates } from "../src/domain/submission-validation";
 import { getMappedHijriYear } from "../src/domain/umrah-years";
 import { quotationSelectionContext } from "../src/domain/quotation-selection-context";
 import { paginationOptsValidator } from "convex/server";
@@ -1652,21 +1652,18 @@ export const deleteById = mutation({
 });
 
 /**
- * Repair mutation: finds quotations whose flight_id no longer exists in
- * package_flights (e.g. because a package was updated and flights were
- * recreated) and remaps each one to the first available flight for that
- * package.
- *
- * Always run with dryRun: true first to preview what would change.
+ * Preview with {} and review results. Apply with { dryRun: false, previewToken }
+ * from that preview. If the plan changes, preview again before applying.
  */
 export const repairStaleFlightIds = mutation({
 	args: {
 		dryRun: v.optional(v.boolean()),
+		previewToken: v.optional(v.string()),
 	},
 	handler: async (ctx, args) => {
 		await requireQuotationActor(ctx);
 		await assertLegacyWritesAllowed(ctx);
-		const dryRun = args.dryRun ?? false;
+		const dryRun = args.dryRun !== false;
 
 		const [quotations, flights] = await Promise.all([
 			ctx.db.query("quotations").collect(),
@@ -1693,22 +1690,22 @@ export const repairStaleFlightIds = mutation({
 			(q) => !validFlightIds.has(q.flight_id),
 		);
 
-		const results: {
-			quotationId: string;
-			quotationNumber: string;
-			packageId: string;
-			oldFlightId: string;
-			newFlightId: string | null;
-			patched: boolean;
-		}[] = [];
-
-		for (const quotation of staleQuotations) {
+		const results = staleQuotations.map((quotation) => {
+			const saved = quotation.flight_snapshot;
 			const packageFlights = flightsByPackageId.get(quotation.package_id) ?? [];
-			const replacement = packageFlights.length > 0 ? packageFlights[0] : null;
-			const newFlightId = replacement ? String(replacement._id) : null;
+			const matches = saved && saved.departure_sector.trim() && saved.return_sector.trim()
+				&& !Object.keys(flightDateErrors(saved)).length
+				? packageFlights.filter((flight) =>
+					flight.departure_date === saved.departure_date &&
+					flight.departure_sector === saved.departure_sector &&
+					flight.return_date === saved.return_date &&
+					flight.return_sector === saved.return_sector &&
+					flight.month === saved.month &&
+					flight.flight === saved.flight)
+				: [];
 
-			const result = {
-				quotationId: String(quotation._id),
+			return {
+				quotationId: quotation._id,
 				quotationNumber: buildQuotationNumber(
 					quotation.hijri_year,
 					quotation.sequence_num,
@@ -1716,20 +1713,29 @@ export const repairStaleFlightIds = mutation({
 				),
 				packageId: quotation.package_id,
 				oldFlightId: quotation.flight_id,
-				newFlightId,
+				newFlightId: matches.length === 1 ? matches[0]._id : null,
 				patched: false,
 			};
+		});
 
-			if (!dryRun && newFlightId !== null) {
-				await ctx.db.patch(quotation._id, { flight_id: newFlightId });
+		const previewToken = await snapshotRefreshToken({
+			results,
+			snapshots: staleQuotations.map((quotation) => quotation.flight_snapshot ?? null),
+		});
+		if (!dryRun) {
+			if (args.previewToken !== previewToken) {
+				throw new Error("Missing or stale flight repair preview. Preview again before applying.");
+			}
+			for (const result of results) {
+				if (result.newFlightId === null) continue;
+				await ctx.db.patch(result.quotationId, { flight_id: result.newFlightId });
 				result.patched = true;
 			}
-
-			results.push(result);
 		}
 
 		return {
 			dryRun,
+			previewToken,
 			staleCount: staleQuotations.length,
 			repairedCount: results.filter((r) => r.patched).length,
 			unresolvableCount: results.filter((r) => r.newFlightId === null).length,

@@ -20,7 +20,7 @@ function fixture() {
   const flights = tables.package_flights;
   flights.push(flight);
   return {
-    quote, flight, flights,
+    quote, flight, flights, tables,
     run: args => quotations.repairStaleFlightIds._handler(ctx, args),
     writes: () => operations.filter(([op]) => ["patch", "insert", "delete"].includes(op)),
   };
@@ -78,5 +78,21 @@ test("apply rejects missing and stale previews before any writes", async () => {
   const { previewToken } = await run({ dryRun: true });
   flight._id = "recreated";
   await assert.rejects(run({ dryRun: false, previewToken }), /preview/i);
+  assert.deepEqual(writes(), []);
+});
+
+test("a reviewed repair cannot bypass a migration freeze", async () => {
+  const { run, tables, writes } = fixture();
+  const { previewToken } = await run({});
+  tables.quotation_family_migrations.push({ key: "family-v1" });
+  await assert.rejects(run({ dryRun: false, previewToken }), /writes are frozen/);
+  assert.deepEqual(writes(), []);
+});
+
+test("a reviewed repair cannot change immutable history", async () => {
+  const { run, quote, writes } = fixture();
+  const { previewToken } = await run({});
+  quote.family_id = "family";
+  await assert.rejects(run({ dryRun: false, previewToken }), /Immutable quotation/);
   assert.deepEqual(writes(), []);
 });
