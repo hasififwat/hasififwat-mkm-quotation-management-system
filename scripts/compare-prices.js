@@ -15,7 +15,7 @@
 
 import fs from 'fs';
 import path from 'path';
-import { execFileSync } from 'child_process';
+import { runStaffConvex } from './helpers/staff-convex.mjs';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -152,10 +152,12 @@ function parsePriceList(csvPath) {
 }
 
 export function runConvex(fn, args = {}) {
-  const raw = execFileSync('npx', ['convex', 'run', fn, JSON.stringify(args)], {
-    encoding: 'utf8', cwd: ROOT, stdio: 'pipe', maxBuffer: 16 * 1024 * 1024,
-  });
-  return JSON.parse(raw);
+  if (!process.env.CONVEX_RUN_IDENTITY) throw new Error('Set CONVEX_RUN_IDENTITY to an authorized staff identity.');
+  try {
+    return JSON.parse(runStaffConvex(ROOT, fn, args));
+  } catch {
+    throw new Error(`Convex call failed for ${fn}. Check staff access and compare again before retrying.`);
+  }
 }
 
 function packageKey({ name, season }) {
