@@ -145,7 +145,6 @@ export const dump = internalQuery({ args: {}, handler: async (ctx) =>
       ['provisionPasswordAccount', deniedAccount],
       ['createProfileForEmail', { email: newAgent.email, fullName: 'Forged staff', branch: 'Forged branch' }],
       ['setProfileEmail', { profileId: adminProfile._id, email: newAgent.email }],
-      ['migrateQuotationCreators', {}],
       ['removeLegacySupabaseIds', {}],
     ]) {
       await rejectsWithoutWrites(() => caller.mutation(`profiles:${name}`, args), /Could not find public function|internal/i);

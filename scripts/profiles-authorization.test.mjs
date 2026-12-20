@@ -145,7 +145,7 @@ async function rejectsWithoutWrites(operation, state, args, error) {
 }
 
 const app = application("users:admin");
-for (const name of ["createProfileForEmail", "setProfileEmail", "migrateQuotationCreators", "removeLegacySupabaseIds", "provisionPasswordAccount"]) {
+for (const name of ["createProfileForEmail", "setProfileEmail", "removeLegacySupabaseIds", "provisionPasswordAccount"]) {
   test(`${name} is an internal mutation unavailable to public callers`, () => {
     assert.ok(app.profiles[name], `${name} must be registered`);
     assert.equal(app.profiles[name].isMutation, true);

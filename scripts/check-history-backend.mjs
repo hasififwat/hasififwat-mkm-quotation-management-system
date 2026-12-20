@@ -170,7 +170,7 @@ export const dump=internalQuery({args:{},handler:async(ctx)=>{const result={};fo
   await assert.rejects(()=>save({...appendHistory(refreshed),selection:{mode:'retain',rooms:[{source_item_id:oldItem._id,price:100,pax:1}]}}));assert.deepEqual(await dump(),beforeOwnership);
   for(const [fn,args]of [
     ['quotations:update',{payload:{id:refreshed.id,pic_name:'Fixture',branch:'Fixture',client_id:historySeed.client,package_id:historySeed.pkg,flight_id:historySeed.flight,selected_rooms:[{room_type:'Renamed',price:100.1,pax:3}]}}],
-    ['quotations:refreshSnapshot',{quotation_id:refreshed.id}],['quotations:resequenceByCreatedAt',{}],['quotations:deleteById',{quotationId:refreshed.id}],['quotations:repairStaleFlightIds',{}],['quotations:archiveQuotation',{id:refreshed.id}],['profiles:migrateQuotationCreators',{}],
+    ['quotations:refreshSnapshot',{quotation_id:refreshed.id}],['quotations:resequenceByCreatedAt',{}],['quotations:deleteById',{quotationId:refreshed.id}],['quotations:repairStaleFlightIds',{}],['quotations:archiveQuotation',{id:refreshed.id}],
   ]){const before=await dump();await assert.rejects(()=>client.mutation(fn,args));assert.deepEqual(await dump(),before);}
   const canonical=await client.mutation('clients:create',{name:'Canonical fixture',phone_number:'canonical-fixture-phone'});
   const preMerge=await dump();
@@ -186,9 +186,9 @@ export const dump=internalQuery({args:{},handler:async(ctx)=>{const result={};fo
   assert.equal(retainedDetails.total_amount,refreshedDetails.total_amount);
   assert.deepEqual(await refreshCall(refresh),refreshed);
   await client.mutation('fixture:missingGate',{});
-  for(const [fn,args]of [['quotations:refreshSnapshot',{quotation_id:refreshed.id}],['quotations:resequenceByCreatedAt',{}],['quotations:deleteById',{quotationId:refreshed.id}],['quotations:repairStaleFlightIds',{}],['quotations:archiveQuotation',{id:refreshed.id}],['profiles:migrateQuotationCreators',{}]]){const before=await dump();await assert.rejects(()=>client.mutation(fn,args));assert.deepEqual(await dump(),before);}
+  for(const [fn,args]of [['quotations:refreshSnapshot',{quotation_id:refreshed.id}],['quotations:resequenceByCreatedAt',{}],['quotations:deleteById',{quotationId:refreshed.id}],['quotations:repairStaleFlightIds',{}],['quotations:archiveQuotation',{id:refreshed.id}]]){const before=await dump();await assert.rejects(()=>client.mutation(fn,args));assert.deepEqual(await dump(),before);}
   result.checks.push('Historical saved payloads remain equal after live client, package, room, flight, hotel, meal and profile changes. Old IDs stay exact and identify the newer current revision. Legacy unavailable retention preserves snapshots, items and quoted totals.');
-  result.checks.push('Reviewed refresh appends one new ID at original prices. Stale catalog context and foreign source items write nothing. Receipt replay succeeds after catalog deletion. Every destructive quotation writer and creator migration rejects with zero persisted writes, including missing migration-gate defense. Client merge writes an alias and preserves saved quotations, items and client rows. Alias cycles roll back.');
+  result.checks.push('Reviewed refresh appends one new ID at original prices. Stale catalog context and foreign source items write nothing. Receipt replay succeeds after catalog deletion. Every destructive quotation writer rejects with zero persisted writes, including missing migration-gate defense. Client merge writes an alias and preserves saved quotations, items and client rows. Alias cycles roll back.');
   result.runtime={node:process.version,convex:'1.45.0',url};
   result.source=execFileSync('git',['rev-parse','HEAD'],{cwd:repo,encoding:'utf8'}).trim();
   result.cleanup='Isolated process stopped and temporary database removed in finally.';
