@@ -7,16 +7,34 @@
  *
  * Usage:
  *   node scripts/fix-package-seasons.js           # dry run — shows what would change
- *   node scripts/fix-package-seasons.js --apply   # applies the changes to Convex
+ *   node scripts/fix-package-seasons.js --choose "PACKAGE_ID=MS - NOV"
+ *   Repeat --choose for other mixed packages. Use an exact code from the counts.
+ *   Add --apply to write all single-season repairs and selected mixed packages.
+ *   Packages with missing or uncovered departures require manual review.
  */
 
 import { runStaffConvex } from './helpers/staff-convex.mjs';
 import path from 'path';
+import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT      = path.resolve(__dirname, '..');
-const APPLY     = process.argv.includes('--apply');
+const { values } = parseArgs({
+  options: {
+    apply: { type: 'boolean' },
+    choose: { type: 'string', multiple: true },
+  },
+});
+const choices = new Map();
+for (const choice of values.choose ?? []) {
+  const [id, code, extra] = choice.split('=');
+  if (!id || !code || extra !== undefined || choices.has(id)) {
+    console.error('Use --choose "PACKAGE_ID=SEASON" once per mixed package.');
+    process.exit(1);
+  }
+  choices.set(id, code);
+}
 
 // ---------------------------------------------------------------------------
 // Season date ranges
@@ -65,41 +83,43 @@ for (const f of flights) {
 
 // Find packages with bad season value
 const badPackages = packages.filter(p => !p.season || p.season === p.year);
-console.log(`\nFound ${badPackages.length} packages with season = "${badPackages[0]?.year ?? '2026/2027'}":\n`);
+console.log(`\nFound ${badPackages.length} packages with missing or year-only seasons.\n`);
 
 const proposals = [];
-
 for (const pkg of badPackages) {
-  const pkgFlights = flightsByPkg.get(String(pkg._id)) ?? [];
-
-  if (pkgFlights.length === 0) {
-    console.log(`  ⚠️  ${pkg.name} — no flights, cannot derive season`);
-    proposals.push({ pkg, derivedSeason: null, flightCount: 0 });
-    continue;
+  const dates = flightsByPkg.get(String(pkg._id)) ?? [];
+  const counts = new Map();
+  const uncovered = [];
+  for (const date of dates) {
+    const code = getSeasonCode(date);
+    if (code) counts.set(code, (counts.get(code) ?? 0) + 1);
+    else uncovered.push(date);
   }
 
-  // Derive season codes from all departure dates
-  const seasonCodes = [...new Set(pkgFlights.map(d => getSeasonCode(d)).filter(Boolean))];
+  const breakdown = SEASON_RANGES
+    .filter(({ code }) => counts.has(code))
+    .map(({ code }) => `${code}: ${counts.get(code)}`);
+  if (uncovered.length) breakdown.push(`uncovered: ${uncovered.sort().join(', ')}`);
+  console.log(`  ${pkg.name} (${pkg._id}) — ${breakdown.join(', ') || 'no flights'}`);
 
-  if (seasonCodes.length === 0) {
-    console.log(`  ⚠️  ${pkg.name} — flights outside known season ranges: ${pkgFlights.join(', ')}`);
-    proposals.push({ pkg, derivedSeason: null, flightCount: pkgFlights.length });
-    continue;
-  }
-
-  if (seasonCodes.length > 1) {
-    // Flights span multiple seasons — use whichever code has the most flights
-    const counts = {};
-    for (const d of pkgFlights) {
-      const s = getSeasonCode(d);
-      if (s) counts[s] = (counts[s] ?? 0) + 1;
+  let derivedSeason = null;
+  if (uncovered.length === 0 && counts.size === 1) {
+    derivedSeason = counts.keys().next().value;
+  } else if (uncovered.length === 0 && counts.size > 1) {
+    const choice = choices.get(pkg._id);
+    if (counts.has(choice)) {
+      derivedSeason = choice;
+      choices.delete(pkg._id);
+    } else {
+      console.log(`    Select one listed season with --choose "${pkg._id}=SEASON"`);
     }
-    const dominant = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
-    console.log(`  ⚠️  ${pkg.name} — flights span multiple seasons: ${seasonCodes.join(', ')} → using dominant: ${dominant}`);
-    proposals.push({ pkg, derivedSeason: dominant, flightCount: pkgFlights.length, ambiguous: true });
-  } else {
-    proposals.push({ pkg, derivedSeason: seasonCodes[0], flightCount: pkgFlights.length });
   }
+  proposals.push({ pkg, derivedSeason, flightCount: dates.length });
+}
+
+if (choices.size) {
+  console.error(`Invalid --choose for ${[...choices.keys()].join(', ')}. Choose a listed season for a fully covered mixed package.`);
+  process.exit(1);
 }
 
 // Display proposals
@@ -107,21 +127,21 @@ console.log('\n── Proposed Changes ─────────────�
 console.log(`${'Package'.padEnd(45)} ${'Current'.padEnd(15)} → New Season`);
 console.log('─'.repeat(80));
 for (const { pkg, derivedSeason, flightCount } of proposals) {
+  const label = `${pkg.name} (${pkg._id})`;
   const flag = derivedSeason ? '' : ' ⚠️ SKIP';
   const flights_label = `(${flightCount} flights)`;
   console.log(
-    `${pkg.name.padEnd(45)} ${(pkg.season ?? '').padEnd(15)} → ${derivedSeason ?? 'UNKNOWN — manual fix needed'}${flag} ${flights_label}`
+    `${label.padEnd(45)} ${(pkg.season ?? '').padEnd(15)} → ${derivedSeason ?? 'UNKNOWN — manual fix needed'}${flag} ${flights_label}`
   );
 }
 
 const toFix = proposals.filter(p => p.derivedSeason);
 const toSkip = proposals.filter(p => !p.derivedSeason);
 
-console.log(`\n${toFix.length} can be auto-fixed, ${toSkip.length} need manual review.`);
+console.log(`\n${toFix.length} ready to apply, ${toSkip.length} need manual review.`);
 
-if (!APPLY) {
-  console.log('\n💡 Run with --apply to apply these changes:');
-  console.log('   node scripts/fix-package-seasons.js --apply\n');
+if (!values.apply) {
+  console.log('\n💡 Repeat the same command with --apply to write these changes.');
   process.exit(0);
 }
 

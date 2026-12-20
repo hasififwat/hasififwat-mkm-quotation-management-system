@@ -68,3 +68,19 @@ test("invalid choices stop the entire batch before writes", () => {
     assert.deepEqual(result.writes, []);
   }
 });
+
+test("multiple choices resolve ties by ID despite reordered records", () => {
+  const result = run({ b: [nov, oct], a: [oct, nov] },
+    "--choose", "a=MS - NOV", "--choose", "b=LS - OCT", "--apply");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.writes, [
+    { id: "b", season: "LS - OCT" },
+    { id: "a", season: "MS - NOV" },
+  ]);
+});
+
+test("a choice cannot override an uncovered date", () => {
+  const result = run({ a: [nov, oct, gap] }, "--choose", "a=MS - NOV", "--apply");
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.writes, []);
+});
