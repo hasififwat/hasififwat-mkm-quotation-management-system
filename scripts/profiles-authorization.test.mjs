@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { scryptSync } from "node:crypto";
 import * as authServer from "@convex-dev/auth/server";
 import * as passwordModule from "@convex-dev/auth/providers/Password";
 import fs from "node:fs";
@@ -212,6 +213,30 @@ test("the configured Password provider allows an existing staff email to sign in
   const result = await app.password.authorize({ email: "staff@example.test", password: valid.password, flow: "signIn" }, state.ctx);
   assert.equal(result.userId, "users:admin");
   assert.deepEqual(state.tables, before);
+});
+
+test("staff passwords remain compatible with Lucia's stored scrypt format", async () => {
+  const { hashSecret, verifySecret } = app.password.crypto;
+  const password = "Café-Staff-①";
+  const derive = salt => scryptSync("Café-Staff-1", salt, 64, {
+    N: 16384, r: 16, p: 1, maxmem: 64 * 1024 * 1024,
+  }).toString("hex");
+  const salt = "0123456789abcdef0123456789abcdef";
+  const stored = `${salt}:${derive(salt)}`;
+  assert.equal(await verifySecret(password, stored), true);
+  assert.equal(await verifySecret("incorrect", stored), false);
+
+  const created = await hashSecret(password);
+  assert.match(created, /^[a-f0-9]{32}:[a-f0-9]{128}$/);
+  const [newSalt, key] = created.split(":");
+  assert.equal(key, derive(newSalt));
+  assert.notEqual(await hashSecret(password), created);
+});
+
+test("malformed stored credentials reject sign-in without throwing", async () => {
+  for (const malformed of ["", "salt:invalid", "ab".repeat(16) + ":" + "zz".repeat(64)]) {
+    assert.equal(await app.password.crypto.verifySecret(valid.password, malformed), false);
+  }
 });
 
 test("setProfileEmail rejects blank email without modifying a profile", async () => {
