@@ -3,12 +3,25 @@ import { scryptSync } from "node:crypto";
 import * as authServer from "@convex-dev/auth/server";
 import * as passwordModule from "@convex-dev/auth/providers/Password";
 import fs from "node:fs";
-import { createRequire } from "node:module";
+import { createRequire, registerHooks } from "node:module";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { getFunctionName } from "convex/server";
+
+// Convex bundles .wasm imports as compiled modules, not instantiated exports.
+const wasmLoader = registerHooks({
+  load(url, context, nextLoad) {
+    if (!url.endsWith(".wasm")) return nextLoad(url, context);
+    return {
+      format: "module",
+      shortCircuit: true,
+      source: 'import { readFileSync } from "node:fs"; export default new WebAssembly.Module(readFileSync(new URL(import.meta.url)));',
+    };
+  },
+});
+test.after(() => wasmLoader.deregister());
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const localRequire = createRequire(path.join(repo, "package.json"));
