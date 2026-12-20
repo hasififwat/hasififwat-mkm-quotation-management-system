@@ -42,6 +42,23 @@ test('inventory and default backfill are read-only and classify every bounded pa
   await assert.rejects(()=>backfill(s,{dryRun:false}),/Freeze legacy writers/);
 });
 
+test('family migration preserves creator links and never infers identity from display names', async () => {
+  const {s} = await fixture(3);
+  s.tables.profiles = [
+    { _id: 'profiles:first', full_name: 'Shared' },
+    { _id: 'profiles:second', full_name: 'Shared' },
+  ];
+  Object.assign(s.tables.quotations[0], { created_by: 'Shared', creator_id: 'profiles:first' });
+  s.tables.quotations[1].created_by = 'Shared';
+  s.tables.quotations[2].created_by = 'Unknown';
+  const before = savedContent(s);
+
+  await freeze(s);
+  assert.equal((await backfill(s, { dryRun: false })).changed, 3);
+  assert.equal(savedContent(s), before);
+  assert.equal('migrateQuotationCreators' in profiles, false, 'legacy creator writer must stay retired');
+});
+
 test('bounded backfill preserves IDs, references, exact saved content and attachments across a full rerun',async()=>{
   const {s}=await fixture(3);
   s.tables.quotations[1].revision=3; s.tables.quotations[1].archived=true;
