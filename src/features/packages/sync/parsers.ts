@@ -1,4 +1,4 @@
-import { canonicalHotelType, mergeCsvHotels, normalizedMealsKey, type PackageHotelState } from "../../../domain/package-sync-hotels";
+import { canonicalHotelType, csvMealsKey, mergeCsvHotels, type PackageHotelState } from "../../../domain/package-sync-hotels";
 import { canonicalRoomType } from "../../../domain/package-room-types";
 import { packageSyncKey } from "../../../domain/package-sync-intent";
 import type {
@@ -211,11 +211,7 @@ function mergeRoomPrices(current: SyncRoom[], incoming: SyncRoom[]): SyncRoom[] 
 }
 
 function mealsLabel(meals: string[]): string {
-  const sorted = normalizedMealsKey(meals);
-  if (sorted === "BREAKFAST+DINNER+LUNCH") return "FB";
-  if (sorted === "BREAKFAST+DINNER") return "HB";
-  if (sorted === "BREAKFAST") return "BB";
-  return sorted.split("+").filter(Boolean).join(", ") || "none";
+  return csvMealsKey(meals).split("+").filter(Boolean).join(", ") || "none";
 }
 
 function computeChanges(spec: Omit<PackageUpdateSpec, "changes">, dbPkg: ExistingPackage): FieldChange[] {
