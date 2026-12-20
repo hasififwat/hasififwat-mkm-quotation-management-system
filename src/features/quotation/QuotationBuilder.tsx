@@ -1,7 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { ChevronLeft, ChevronRight, Minus, Plus, Save, Trash2 } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Info, Minus, Plus, Save, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
 	Controller,
@@ -16,7 +16,7 @@ import { useConvex, useQueries, useQuery, type RequestForQueries } from "convex/
 import type { FunctionReturnType } from "convex/server";
 import { api } from "convex/_generated/api";
 import type { Id } from "convex/_generated/dataModel";
-import type { InquiryDestination } from "../../../convex/lib/inquiryLifecycle";
+import { observeInquiry, type InquiryReview } from "./inquiry-review";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SearchableDropdown } from "~/components/SearchableDropdown";
@@ -675,6 +675,7 @@ export default function QuotationBuilder({
 			pic_name: profile?.full_name || "",
 			branch: profile?.branch || "",
 			client_id: initialClientId ?? "",
+			notes: "",
 		},
 		mode: "onChange",
 		shouldFocusError: false,
@@ -702,20 +703,28 @@ export default function QuotationBuilder({
 		: packageOptions.find(pkg => pkg._id === packageChange?.id);
 	const selectedClientId = useWatch({ control: methods.control, name: "client_id" });
 	const reviewingInquiry = revisionEnabled && !qid && Boolean(selectedClientId);
-	const inquiryQueries = useMemo((): RequestForQueries => reviewingInquiry ? {
+	const [retryingInquiry, setRetryingInquiry] = useState(false);
+	// Drop the failed subscription before subscribing again to the same client.
+	useEffect(() => {
+		if (!retryingInquiry) return;
+		const frame = requestAnimationFrame(() => setRetryingInquiry(false));
+		return () => cancelAnimationFrame(frame);
+	}, [retryingInquiry]);
+	const inquiryQueries = useMemo((): RequestForQueries => reviewingInquiry && !retryingInquiry ? {
 		destination: {
 			query: api.inquiries.destination,
 			args: { client_id: selectedClientId as Id<"clients"> },
 		},
-	} : {}, [reviewingInquiry, selectedClientId]);
+	} : {}, [reviewingInquiry, selectedClientId, retryingInquiry]);
 	const result: FunctionReturnType<typeof api.inquiries.destination> | Error | undefined =
 		useQueries(inquiryQueries).destination;
 	const inquiry = result instanceof Error ? undefined : result;
-	const [reviewedInquiry, setReviewedInquiry] = useState<{ selectedClientId: string; destination: InquiryDestination } | null>(null);
+	const [previousInquiry, setPreviousInquiry] = useState<InquiryReview | null>(null);
 	const destination = inquiry?.destination;
-	const destinationReviewed = Boolean(reviewedInquiry && destination && reviewedInquiry.selectedClientId === selectedClientId &&
-		reviewedInquiry.destination.canonical_client_id === destination.canonical_client_id &&
-		reviewedInquiry.destination.inquiry_id === destination.inquiry_id && reviewedInquiry.destination.cycle === destination.cycle);
+	const review = observeInquiry(previousInquiry, reviewingInquiry ? selectedClientId : "", destination);
+	if (review !== previousInquiry) setPreviousInquiry(review);
+	const inquiryBlocked = reviewingInquiry && (!destination || !review || review.needsConfirmation);
+	const inquiryConflict = revisionSession.kind === "rejected" && revisionSession.conflict === "inquiry" && reviewingInquiry;
 	const lockedClient = revisionSource?.revision_context.inquiry ? revisionSource.saved_document.client_name : null;
 
 	const option = packageOptions.map((pkg) => ({
@@ -764,8 +773,12 @@ export default function QuotationBuilder({
 	const flight = selectionMode === "retain"
 		? revisionSource?.saved_document.flight_snapshot
 		: unchangedLegacySelection?.saved_document.flight_snapshot ?? selectedFlight;
+	const isNewClientStep = !qid && currentStep === "basic";
+	const footerGroup = isNewClientStep
+		? "flex gap-2 max-lg:contents"
+		: "flex flex-wrap justify-between gap-2 max-lg:w-full";
 	const canSave = Boolean(qid) || currentStep === "extras" || currentStep === "review";
-	const saveLabel = !qid ? "Save new quotation" : revisionEnabled ? "Save new revision" : "Save changes";
+	const saveLabel = !qid ? (revisionEnabled ? "Save as Draft" : "Save new quotation") : revisionEnabled ? "Save new revision" : "Save changes";
 
 	const reviewLatestPackage = async (event: React.MouseEvent<HTMLButtonElement>) => {
 		reviewTrigger.current = event.currentTarget;
@@ -824,7 +837,10 @@ export default function QuotationBuilder({
 			const result = await saveRevisionAttempt(attempt);
 			setRevisionSession(finishRevisionAttempt(attempt, result, recovering));
 			if (result.kind === "rejected") {
-				if (result.conflict === "inquiry") setReviewedInquiry(null);
+				if (result.conflict === "inquiry" && !qid) {
+					setPreviousInquiry(previous => previous && { ...previous, needsConfirmation: true });
+					setRetryingInquiry(true);
+				}
 				if (result.conflict === "stale" && qid) {
 					try { const current = await convex.query(api.quotations.getQuotationFullDetails, {target_quotation_id: qid}); setStaleCurrentId(current?.revision_context.current_revision_id ?? null); } catch {}
 				}
@@ -867,10 +883,10 @@ export default function QuotationBuilder({
 		if (revisionEnabled) {
 			if (revisionLocked || revisionFlight.current) return;
 			try {
-				if (!qid && (!destinationReviewed || reviewedInquiry?.selectedClientId !== data.client_id)) {
+				if (!qid && (inquiryBlocked || review?.clientId !== data.client_id)) {
 					throw new Error("Review the Inquiry destination before saving. Your draft is kept.");
 				}
-				const attempt = beginRevisionAttempt(data, revisionSource, selectionMode === "retain" ? {mode: "retain"} : {mode: "replace", catalog: catalogPackage}, crypto.randomUUID(), revisionActor ?? "", qid ? undefined : reviewedInquiry?.destination);
+				const attempt = beginRevisionAttempt(data, revisionSource, selectionMode === "retain" ? {mode: "retain"} : {mode: "replace", catalog: catalogPackage}, crypto.randomUUID(), revisionActor ?? "", qid ? undefined : review?.destination);
 				await commitRevision(attempt);
 			} catch (error) { setRevisionSession({kind: "rejected", message: error instanceof Error ? error.message : "Your draft is retained. Review its details before saving."}); }
 			return;
@@ -911,6 +927,44 @@ export default function QuotationBuilder({
 		router.push(`/quotations/review/${encodeURIComponent(result.id)}`);
 	};
 
+	const inquiryNotice = reviewingInquiry && (
+		<div id="client-inquiry" ref={inquiryConflict ? revisionAlert : undefined} tabIndex={-1}
+			className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
+			{result instanceof Error || inquiry === null ? <>
+				<span role="alert">Couldn’t check this client’s inquiry. Your draft is safe.</span>
+				<Button type="button" size="sm" variant="outline" onClick={() => setRetryingInquiry(true)}>Retry</Button>
+			</> : !inquiry || !review ? <span role="status">Checking for an open inquiry…</span> : <>
+				{review.needsConfirmation && (
+					<p role="alert" className="w-full font-medium text-foreground">
+						The inquiry for {inquiry.client_name} changed. Confirm where to save this draft.
+					</p>
+				)}
+				<span role="status" className="flex min-w-0 flex-1 basis-60 items-start gap-2">
+					<Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
+					{review.destination.inquiry_id
+						? "This quote will be added to the client’s open inquiry."
+						: "A new inquiry will be created when you save."}
+				</span>
+				{review.destination.inquiry_id && (
+					<Link className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+						href={`/clients/${review.destination.canonical_client_id}#inquiry-${review.destination.inquiry_id}`}
+						target="_blank" rel="noopener noreferrer">
+						View inquiry <ArrowUpRight aria-hidden="true" className="size-4" />
+						<span className="sr-only">(opens in a new tab)</span>
+					</Link>
+				)}
+				{review.needsConfirmation && (
+					<Button type="button" variant="outline" size="sm" disabled={revisionLocked} onClick={() => {
+						setPreviousInquiry({ ...review, needsConfirmation: false });
+						if (inquiryConflict) setRevisionSession({ kind: "editing" });
+					}}>
+						{review.destination.inquiry_id ? "Add to open inquiry" : "Start new inquiry"}
+					</Button>
+				)}
+			</>}
+		</div>
+	);
+
 	return (
 		<div className={`workspace-page max-w-7xl space-y-4 wrap-anywhere animate-slideIn [&_:focus]:scroll-mt-24 xl:[&_:focus]:scroll-mb-24 ${
 			showBreakdown && pricing.status === "ready" ? "max-xl:[&_:focus]:scroll-mb-64" : "max-xl:[&_:focus]:scroll-mb-32"
@@ -926,23 +980,8 @@ export default function QuotationBuilder({
 				</h2>
 			</div>
 
-			{revisionEnabled && <p className="rounded-lg border bg-muted p-4 text-sm">{revisionSource ? `Editing ${revisionSource.reference_number}. ` : ""}{qid ? "Every save creates a new draft revision, even without changes. Earlier revisions and issued PDFs stay unchanged." : "Saving creates a new quotation with its first draft revision."} Cancel creates no revision.</p>}
-			{reviewingInquiry && <section aria-label="Inquiry destination" className="wrap-anywhere space-y-2 rounded-lg border p-4 text-sm">
-				<p className="font-medium">Inquiry destination</p>
-				{result instanceof Error ? (
-					<p role="alert" className="text-destructive">
-						Could not check the Inquiry destination. Your draft is kept. Clear the client and select them again to retry.
-					</p>
-				) : inquiry ? <>
-					<p>{destination?.inquiry_id ? `Join the open Inquiry for ${inquiry.client_name}.` : `Start an Inquiry for ${inquiry.client_name}.`}</p>
-					{destinationReviewed ? <p className="text-muted-foreground">Destination reviewed</p>
-						: <Button type="button" variant="outline" size="sm" disabled={revisionLocked} onClick={() => {
-							setReviewedInquiry({ selectedClientId, destination: inquiry.destination });
-							if (revisionSession.kind === "rejected" && revisionSession.conflict === "inquiry") setRevisionSession({ kind: "editing" });
-						}}>Use this destination</Button>}
-				</> : <p role="status">{inquiry === null ? "Inquiry saves are temporarily unavailable." : "Checking the Inquiry destination…"}</p>}
-			</section>}
-			{revisionSession.kind === "uncertain" || revisionSession.kind === "rejected" ? <div ref={revisionAlert} tabIndex={-1} role="alert" className="space-y-3 rounded-lg border border-destructive p-4 text-sm"><p>{revisionSession.message}</p>
+			{revisionEnabled && qid && <p className="rounded-lg border bg-muted p-4 text-sm">{revisionSource ? `Editing ${revisionSource.reference_number}. ` : ""}Every save creates a new draft revision, even without changes. Earlier revisions and issued PDFs stay unchanged. Cancel creates no revision.</p>}
+			{revisionSession.kind === "uncertain" || (revisionSession.kind === "rejected" && !inquiryConflict) ? <div ref={revisionAlert} tabIndex={-1} role="alert" className="space-y-3 rounded-lg border border-destructive p-4 text-sm"><p>{revisionSession.message}</p>
 				{revisionSession.kind === "uncertain" && <Button type="button" onClick={() => { if (revisionSession.kind === "uncertain") void commitRevision(revisionSession.attempt, true); }}>Retry this save</Button>}
 				{revisionSession.kind === "rejected" && revisionSession.conflict === "selection" && <Button type="button" variant="outline" onClick={reviewLatestPackage}>Review latest package</Button>}
 				{revisionSession.kind === "rejected" && revisionSession.conflict === "stale" && qid && <Link className="block underline" target="_blank" rel="noopener noreferrer" href={staleCurrentId ? `/quotations/review/${staleCurrentId}` : `/quotations/${qid}/history`}>View current revision in a new tab</Link>}
@@ -1183,7 +1222,7 @@ export default function QuotationBuilder({
 				}}
 				onSubmit={async event => {
 					event.preventDefault();
-					if (!canSave || submissionPending.current || revisionLocked || isSubmitting) return;
+					if (!canSave || inquiryBlocked || submissionPending.current || revisionLocked || isSubmitting) return;
 					submissionPending.current = true;
 					try {
 						await handleSubmit(onSubmit, errors => {
@@ -1230,12 +1269,12 @@ export default function QuotationBuilder({
 					}}
 				>
 				<FormProvider {...methods}>
-					<Card>
+					<Card className={isNewClientStep ? "max-sm:gap-4 max-sm:py-4" : undefined}>
 						<CardHeader className="max-sm:px-4">
 							<h3 ref={stepHeading} tabIndex={-1} className="scroll-mt-24 rounded-sm text-lg font-semibold">
 								{STEPS[currentStepIndex].label}
 							</h3>
-							<CardDescription>
+							<CardDescription className={isNewClientStep ? "max-sm:hidden" : undefined}>
 								{currentStep === "basic" &&
 									"Enter the client and person in charge details."}
 								{currentStep === "package" &&
@@ -1273,7 +1312,7 @@ export default function QuotationBuilder({
 																...clients,
 																[client.id]: client,
 															}));
-															setReviewedInquiry(null);
+															if (inquiryConflict) setRevisionSession({ kind: "editing" });
 															field.onChange(client.id);
 														}}
 													/>
@@ -1287,7 +1326,7 @@ export default function QuotationBuilder({
 													id: "client_id",
 													ref: field.ref,
 													"aria-invalid": fieldState.invalid,
-													"aria-describedby": fieldState.invalid ? "client-error" : undefined,
+													"aria-describedby": fieldState.invalid ? "client-error" : reviewingInquiry && currentStep === "basic" ? "client-inquiry" : undefined,
 												}}
 												options={clientOptions}
 												placeholder="Select a client"
@@ -1295,10 +1334,11 @@ export default function QuotationBuilder({
 												optionsLabelKey="name"
 												value={field.value}
 												handleSelect={(selectedId) => {
-													setReviewedInquiry(null);
+													if (inquiryConflict) setRevisionSession({ kind: "editing" });
 													field.onChange(selectedId);
 												}}
 											/>}
+											{currentStep === "basic" && inquiryNotice}
 											{fieldState.invalid && (
 												<FieldError id="client-error" errors={[fieldState.error]} />
 											)}
@@ -1472,28 +1512,20 @@ export default function QuotationBuilder({
 									onEdit={setCurrentStep}
 								/>
 							)}
+							{currentStep !== "basic" && inquiryBlocked && inquiryNotice}
 						</CardContent>
 
-
 						<CardFooter className="flex flex-wrap justify-between gap-3 border-t max-sm:px-4">
-							<div className="flex flex-wrap justify-between gap-2 max-lg:w-full">
+							<div className={footerGroup}>
 								<Button
 									type="button"
 									variant="outline"
 									onClick={() => setCurrentStep(STEPS[currentStepIndex - 1].id)}
+									className={currentStep === "basic" ? "hidden" : undefined}
 									disabled={currentStep === "basic"}
 								>
 									<ChevronLeft aria-hidden="true" />
 									Previous
-								</Button>
-								<Button
-									type="button"
-									variant="outline"
-									className={currentStep === "extras" || currentStep === "review" ? "hidden" : undefined}
-									onClick={() => handleStepClick(STEPS[currentStepIndex + 1].id)}
-								>
-									Next
-									<ChevronRight aria-hidden="true" />
 								</Button>
 								{currentStep !== "review" && (
 									<Button type="button" variant="outline" onClick={() => handleStepClick("review")}>
@@ -1501,17 +1533,26 @@ export default function QuotationBuilder({
 									</Button>
 								)}
 							</div>
-							<div className="flex flex-wrap justify-between gap-2 max-lg:w-full">
+							<div className={footerGroup}>
 								<Button asChild variant="ghost" className="px-3 lg:px-4">
 									<Link href={qid ? `/quotations/review/${qid}` : "/quotations"}>
 										Cancel
 									</Link>
 								</Button>
 								<Button
+									type="button"
+									variant={qid ? "outline" : "default"}
+									className={currentStep === "extras" || currentStep === "review" ? "hidden" : undefined}
+									onClick={() => handleStepClick(STEPS[currentStepIndex + 1].id)}
+								>
+									Next
+									<ChevronRight aria-hidden="true" />
+								</Button>
+								<Button
 									type="submit"
 									className={!canSave ? "hidden" : "ml-auto lg:ml-0"}
 									hidden={!canSave}
-									disabled={isSubmitting || revisionLocked}
+									disabled={isSubmitting || revisionLocked || inquiryBlocked}
 								>
 									{isSubmitting || revisionSession.kind === "pending" ? (
 										<>
@@ -1550,7 +1591,7 @@ export default function QuotationBuilder({
 					</Card>
 				</FormProvider>
 				</fieldset>
-				<aside aria-label="Quotation summary" className="sticky bottom-0 z-5 self-end rounded-xl border bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-(--shadow-card) xl:col-start-2 xl:row-start-1 xl:row-span-2 xl:top-20 xl:bottom-auto xl:self-start xl:space-y-4 xl:p-5">
+				<aside aria-label="Quotation summary" className={`${isNewClientStep ? (pricing.status === "empty" ? "max-xl:hidden" : "") : "sticky bottom-0"} xl:sticky z-5 self-end rounded-xl border bg-card p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-(--shadow-card) xl:col-start-2 xl:row-start-1 xl:row-span-2 xl:top-20 xl:bottom-auto xl:self-start xl:space-y-4 xl:p-5`}>
 					<div className="hidden space-y-3 xl:block">
 						<h3 className="font-semibold">Quotation summary</h3>
 						<Separator />

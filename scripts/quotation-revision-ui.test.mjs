@@ -141,3 +141,38 @@ test('uncertain save survives expired authentication and resumes the exact origi
   assert.equal(state.id,'original-committed-id');
   assert.equal(new Set(bodies).size,1);
 });
+
+const { observeInquiry } = load(path.resolve('src/features/quotation/inquiry-review.ts'));
+const openInquiry = { canonical_client_id: 'a', inquiry_id: 'open', cycle: 1 };
+const newInquiry = { canonical_client_id: 'a', inquiry_id: null, cycle: null };
+
+test('first lookup for a selected client needs no confirmation for either placement', () => {
+  for (const destination of [openInquiry, newInquiry]) {
+    const initial = observeInquiry(null, 'a', destination);
+    assert.equal(initial.needsConfirmation, false);
+    assert.equal(observeInquiry(initial, 'a', {...destination}), initial);
+    assert.equal(observeInquiry(initial, '', undefined), null);
+    assert.equal(observeInquiry(initial, 'b', undefined), null);
+    assert.equal(observeInquiry(initial, 'b', {...destination, canonical_client_id:'b'}).needsConfirmation, false);
+  }
+});
+
+test('changes during a draft require confirmation, even across retries and subsequent updates', () => {
+  for (const [before, after] of [
+    [newInquiry, openInquiry],
+    [openInquiry, newInquiry],
+    [openInquiry, {...openInquiry, cycle: 2}],
+    [openInquiry, {...openInquiry, inquiry_id:'other'}],
+    [newInquiry, {...newInquiry, canonical_client_id:'merged'}],
+  ]) {
+    const initial = observeInquiry(null, 'a', before);
+    const retry = observeInquiry(initial, 'a', undefined);
+    const changed = observeInquiry(retry, 'a', after);
+    assert.equal(changed.needsConfirmation, true);
+    assert.deepEqual(changed.destination, after);
+    assert.equal(observeInquiry(changed, 'a', {...after}).needsConfirmation, true);
+    assert.equal(observeInquiry(changed, 'a', before).needsConfirmation, true);
+    const confirmed = {...changed, needsConfirmation: false};
+    assert.equal(observeInquiry(confirmed, 'a', after).needsConfirmation, false);
+  }
+});
