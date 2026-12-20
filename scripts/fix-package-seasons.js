@@ -52,6 +52,9 @@ const SEASON_RANGES = [
 ];
 
 function getSeasonCode(isoDate) {
+  if (typeof isoDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
+  const date = new Date(isoDate);
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== isoDate) return null;
   for (const r of SEASON_RANGES) {
     if (isoDate >= r.start && isoDate <= r.end) return r.code;
   }

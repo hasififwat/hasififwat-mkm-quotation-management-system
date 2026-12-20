@@ -84,3 +84,11 @@ test("a choice cannot override an uncovered date", () => {
   assert.equal(result.status, 1);
   assert.deepEqual(result.writes, []);
 });
+
+test("malformed or impossible dates prevent automatic season repairs", () => {
+  const result = run({ mixed: ["2026-11-3", "2026-11-27"], invalid: ["2027-02-29"] }, "--apply");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(result.writes, []);
+  assert.match(result.stdout, /mixed.*uncovered: 2026-11-3/);
+  assert.match(result.stdout, /invalid.*uncovered: 2027-02-29/);
+});
